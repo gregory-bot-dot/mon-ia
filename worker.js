@@ -92,6 +92,7 @@ async function lookupFirebase(idToken, apiKey) {
   return user && user.localId ? user : null;
 }
 
+
 async function authenticate(request, env) {
   const auth = request.headers.get("Authorization") || "";
   const match = auth.match(/^Bearer\s+(.+)$/i);
@@ -102,12 +103,16 @@ async function authenticate(request, env) {
 
   const idToken = match[1];
 
-  // Projet principal (AI Hub)
+  // Projet principal AI Hub
   const primaryKey = env.FIREBASE_API_KEY;
-  // Projet menu (optionnel) — si absent, seul le projet principal est utilisé
+
+  // Autre application
   const menuKey = env.MENU_FIREBASE_API_KEY || env.FIREBASE_API_KEY_MENU;
 
-  if (!primaryKey && !menuKey) {
+  // Application O P'tites Mouettes
+  const opmKey = env.OPM_FIREBASE_API_KEY;
+
+  if (!primaryKey && !menuKey && !opmKey) {
     return {
       ok: false,
       status: 500,
@@ -126,6 +131,11 @@ async function authenticate(request, env) {
       if (user) return { ok: true, user };
     }
 
+    if (opmKey && opmKey !== primaryKey && opmKey !== menuKey) {
+      const user = await lookupFirebase(idToken, opmKey);
+      if (user) return { ok: true, user };
+    }
+
     return { ok: false, status: 401, error: "Session Firebase invalide." };
   } catch {
     return {
@@ -135,30 +145,6 @@ async function authenticate(request, env) {
     };
   }
 }
-
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    const cors = corsHeaders(request, env);
-    const origin = request.headers.get("Origin");
-    const list = allowedOrigins(env);
-
-    if (origin && list.length && !list.includes(origin)) {
-      return json({ error: "Origine non autorisée." }, 403);
-    }
-
-    if (request.method === "OPTIONS") {
-      if (!origin || !list.length || !list.includes(origin)) {
-        return new Response(null, { status: 403 });
-      }
-      return new Response(null, { status: 204, headers: cors });
-    }
-
-    const auth = await authenticate(request, env);
-
-    if (!auth.ok) {
-      return json({ error: auth.error }, auth.status, cors);
-    }
 
     // Sauvegarde cloud
     if (url.pathname === "/backup") {
