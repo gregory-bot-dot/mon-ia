@@ -170,6 +170,7 @@ body.authenticated #authScreen {
     <button class="new-chat" onclick="newChat()">＋ Nouvelle discussion</button>
     <button class="link-btn" onclick="openStoryLab()">🎬 StoryLab &amp; Avatar Lab</button>
     <button class="link-btn" onclick="openProjects()">📁 Mes projets</button>
+    <button class="link-btn" onclick="openGitHub()">🐙 GitHub — Développer</button>
     <button class="link-btn" onclick="testGitHubConnection()">🐙 Tester GitHub</button>
     <button class="link-btn" onclick="testGitHubFiles()">📂 Explorer les fichiers</button>
     <button class="link-btn" onclick="testGitHubReadFile()">📄 Lire un fichier</button>
@@ -251,7 +252,41 @@ body.authenticated #authScreen {
 
   <div id="projectsList" class="projects-list"></div>
 </section>
+<section id="githubView" class="projects-view" style="display:none;">
+  <div class="projects-header">
+    <h2>🐙 GitHub — Développer</h2>
+    <p>Explore tes dépôts, consulte ton code et prépare tes modifications avec AI HUB.</p>
+  </div>
 
+  <div id="githubRepositories">
+    <p>Chargement des dépôts GitHub...</p>
+  </div>
+
+  <div id="githubExplorer" style="display:none;">
+    <h3 id="githubCurrentPath">Fichiers du dépôt</h3>
+    <div id="githubFiles"></div>
+  </div>
+
+  <div id="githubFileViewer" style="display:none;margin-top:20px;">
+  <button class="link-btn" onclick="closeGitHubFile()">
+    ⬅️ Retour aux fichiers
+  </button>
+
+  <h3 id="githubFileName"></h3>
+
+  <pre id="githubFileContent" style="
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+    max-height:500px;
+    overflow:auto;
+    padding:15px;
+    border-radius:12px;
+    background:#151922;
+    color:#e5e7eb;
+    font-size:12px;
+  "></pre>
+</div>
+</section>
     <div class="chat" id="chat"></div>
 
     <div class="composer">
@@ -294,6 +329,187 @@ async function getAuthHeaders() {
     "Content-Type": "application/json",
     "Authorization": "Bearer " + token
   };
+}
+// ========================================
+// GITHUB — ESPACE DE DÉVELOPPEMENT
+// ========================================
+
+let githubCurrentRepo = "";
+let githubCurrentDirectory = "";
+
+function openGitHub() {
+  document.getElementById("welcome").style.display = "none";
+  document.getElementById("projectsView").style.display = "none";
+  document.getElementById("githubView").style.display = "block";
+  document.getElementById("chat").style.display = "none";
+
+  loadGitHubRepositories();
+}
+
+async function loadGitHubRepositories() {
+  const container = document.getElementById("githubRepositories");
+  container.innerHTML = "<p>Chargement des dépôts...</p>";
+
+  try {
+    const response = await fetch(
+      PROXY_URL + "/github/repos",
+      {
+        method: "GET",
+        headers: await getAuthHeaders()
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur GitHub");
+    }
+
+    container.innerHTML = "";
+
+    result.repositories.forEach(repo => {
+      const button = document.createElement("button");
+      button.className = "link-btn";
+      button.style.display = "block";
+      button.style.width = "100%";
+      button.style.margin = "10px 0";
+      button.textContent = "📁 " + repo.full_name;
+
+      button.onclick = () => {
+        openGitHubRepository(repo.full_name);
+      };
+
+      container.appendChild(button);
+    });
+
+    if (!result.repositories.length) {
+      container.textContent = "Aucun dépôt accessible.";
+    }
+
+  } catch (error) {
+    container.textContent = "Erreur GitHub : " + error.message;
+  }
+}
+
+async function openGitHubRepository(repo) {
+  githubCurrentRepo = repo;
+  githubCurrentDirectory = "";
+
+  document.getElementById("githubExplorer").style.display = "block";
+  document.getElementById("githubFileViewer").style.display = "none";
+
+  await loadGitHubDirectory("");
+}
+
+async function loadGitHubDirectory(path) {
+  const container = document.getElementById("githubFiles");
+  const title = document.getElementById("githubCurrentPath");
+
+  container.innerHTML = "<p>Chargement des fichiers...</p>";
+  title.textContent = githubCurrentRepo + (path ? " / " + path : "");
+
+  try {
+    const url = PROXY_URL +
+      "/github/tree?repo=" + encodeURIComponent(githubCurrentRepo) +
+      "&path=" + encodeURIComponent(path);
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: await getAuthHeaders()
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur de lecture");
+    }
+
+    githubCurrentDirectory = path;
+    container.innerHTML = "";
+
+    if (path) {
+      const back = document.createElement("button");
+      back.className = "link-btn";
+      back.textContent = "⬅️ Dossier précédent";
+      back.onclick = () => {
+        const parts = path.split("/");
+        parts.pop();
+        loadGitHubDirectory(parts.join("/"));
+      };
+      container.appendChild(back);
+    }
+
+    result.files.forEach(file => {
+      const button = document.createElement("button");
+      button.className = "link-btn";
+      button.style.display = "block";
+      button.style.width = "100%";
+      button.style.margin = "6px 0";
+      button.textContent =
+        (file.type === "dir" ? "📁 " : "📄 ") + file.name;
+
+      button.onclick = () => {
+        if (file.type === "dir") {
+          loadGitHubDirectory(file.path);
+        } else {
+          readGitHubFile(file.path);
+        }
+      };
+
+      container.appendChild(button);
+    });
+
+    if (!result.files.length) {
+      container.textContent = "Ce dossier est vide.";
+    }
+
+  } catch (error) {
+    container.textContent = "Erreur : " + error.message;
+  }
+}
+
+async function readGitHubFile(path) {
+  const viewer = document.getElementById("githubFileViewer");
+  const content = document.getElementById("githubFileContent");
+  const name = document.getElementById("githubFileName");
+
+  viewer.style.display = "block";
+  name.textContent = "📄 " + path;
+  content.textContent = "Lecture du fichier...";
+
+  try {
+    const url = PROXY_URL +
+      "/github/file?repo=" + encodeURIComponent(githubCurrentRepo) +
+      "&path=" + encodeURIComponent(path);
+
+    const response = await fetch(url, {
+      method: "GET",
+      headers: await getAuthHeaders()
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur de lecture");
+    }
+
+    content.textContent = result.content;
+
+    viewer.scrollIntoView({
+      behavior: "smooth",
+      block: "start"
+    });
+
+  } catch (error) {
+    content.textContent = "Erreur : " + error.message;
+  }
+}
+function closeGitHubFile() {
+  document.getElementById("githubFileViewer").style.display = "none";
+  document.getElementById("githubExplorer").scrollIntoView({
+    behavior: "smooth",
+    block: "start"
+  });
 }
 async function testGitHubConnection() {
   try {
