@@ -1,0 +1,378 @@
+
+/* =========================================
+   AI HUB V3 — NOUVELLE IDENTITÉ VISUELLE
+   Compatible avec le HTML et JS existants
+   ========================================= */
+
+:root {
+  --hub-bg: #0b1222;
+  --hub-panel: #121e35;
+  --hub-panel-light: #1a2740;
+  --hub-line: rgba(180, 195, 230, .16);
+  --hub-text: #edf2ff;
+  --hub-muted: #aebbd3;
+  --hub-violet: #6c5ce7;
+  --hub-blue: #2581ff;
+  --hub-error: #ff6b6b;
+  --hub-glow: rgba(108, 92, 231, .22);
+}
+
+html {
+  background: var(--hub-bg);
+  color-scheme: dark;
+  -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
+}
+
+body {
+  background:
+    radial-gradient(ellipse at 85% 0%, rgba(108,92,231,.14), transparent 38%),
+    radial-gradient(ellipse at 0% 75%, rgba(37,129,255,.09), transparent 35%),
+    var(--hub-bg);
+  color: var(--hub-text);
+}
+
+/* STRUCTURE */
+
+.app {
+  background: transparent;
+}
+
+.sidebar {
+  background: rgba(18,30,53,.97);
+  border-right: 1px solid var(--hub-line);
+  box-shadow: 12px 0 35px rgba(0,0,0,.18);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+}
+
+.sidebar-header h1 {
+  color: var(--hub-text);
+  letter-spacing: -.04em;
+}
+
+.main {
+  background: transparent;
+}
+
+/* BARRE DU HAUT */
+
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  padding-top: 8px;
+  padding-bottom: 8px;
+  background: rgba(11,18,34,.88);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* BOUTONS */
+
+button {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background .2s ease,
+    border-color .2s ease,
+    transform .2s ease,
+    box-shadow .2s ease;
+}
+
+button:active {
+  transform: scale(.97);
+}
+
+.new-chat,
+.send {
+  background: linear-gradient(120deg, #6c5ce7, #2581ff);
+  border: 1px solid rgba(255,255,255,.15);
+  box-shadow: 0 6px 20px var(--hub-glow);
+}
+
+.link-btn,
+.menu-btn,
+.tool {
+  background: rgba(255,255,255,.045);
+  border: 1px solid var(--hub-line);
+  color: var(--hub-text);
+  border-radius: 12px;
+}
+
+.link-btn:hover,
+.menu-btn:hover,
+.tool:hover {
+  background: rgba(108,92,231,.14);
+  border-color: rgba(108,92,231,.45);
+}
+
+/* MODES IA */
+
+.modes {
+  gap: 9px;
+}
+
+.mode {
+  border-radius: 999px;
+  background: rgba(255,255,255,.045);
+  border: 1px solid var(--hub-line);
+  color: #c8d3e8;
+  padding: 9px 14px;
+}
+
+.mode.active {
+  background: linear-gradient(110deg, #6c5ce7, #2581ff);
+  border-color: rgba(255,255,255,.22);
+  color: white;
+  box-shadow: 0 0 12px rgba(108,92,231,.30);
+}
+
+/* ACCUEIL */
+
+.welcome {
+  border-color: rgba(108,92,231,.28);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(108,92,231,.17), transparent 65%),
+    linear-gradient(145deg, #172440, #111b30);
+  box-shadow: 0 18px 50px rgba(0,0,0,.20);
+}
+
+.welcome h2 {
+  background: linear-gradient(110deg, #ffffff, #c9c1ff 55%, #91c2ff);
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+.welcome p {
+  color: #c0cbe0;
+}
+
+.welcome-card {
+  background: rgba(255,255,255,.045);
+  border: 1px solid var(--hub-line);
+  color: var(--hub-text);
+  border-radius: 17px;
+}
+
+.welcome-card:hover {
+  background: rgba(108,92,231,.13);
+  border-color: rgba(108,92,231,.45);
+}
+
+/* DISCUSSION */
+
+.chat {
+  gap: 16px;
+}
+
+.message {
+  border-radius: 18px;
+  line-height: 1.65;
+}
+
+.user {
+  background: #3b5ba5;
+  color: #ffffff;
+  border: 1px solid rgba(255,255,255,.12);
+  border-bottom-right-radius: 6px;
+}
+
+.assistant {
+  background: #1a2740;
+  color: #edf2ff;
+  border: 1px solid var(--hub-line);
+  border-bottom-left-radius: 6px;
+}
+
+.assistant.error {
+  background: rgba(255,107,107,.13);
+  border-color: rgba(255,107,107,.35);
+  color: #ffd1d1;
+}
+
+.content pre {
+  background: #0b1222;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+.content :not(pre)>code {
+  background: rgba(108,92,231,.18);
+  color: #d9d2ff;
+}
+
+.content a {
+  color: #8fc1ff;
+}
+
+/* ZONE DE SAISIE */
+
+.composer {
+  background: rgba(26,39,64,.96);
+  border: 1px solid rgba(180,195,230,.22);
+  border-radius: 20px;
+  box-shadow: 0 12px 35px rgba(0,0,0,.25);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.composer:focus-within {
+  border-color: rgba(108,92,231,.65);
+  box-shadow:
+    0 12px 35px rgba(0,0,0,.25),
+    0 0 0 3px rgba(108,92,231,.12);
+}
+
+textarea {
+  color: #edf2ff;
+  caret-color: #a99cff;
+}
+
+textarea::placeholder {
+  color: #aebbd3;
+}
+
+.send {
+  border-radius: 13px;
+}
+
+/* HISTORIQUE */
+
+.session-item {
+  color: #c5d0e5;
+  border-radius: 11px;
+}
+
+.session-item:hover,
+.session-item.active {
+  background: rgba(108,92,231,.14);
+  border-color: rgba(108,92,231,.28);
+}
+
+/* GITHUB ET PROJETS */
+
+.projects-view {
+  color: var(--hub-text);
+}
+
+.projects-view button {
+  border-radius: 12px;
+}
+
+#githubModification,
+#githubAnalysis {
+  background: #172440 !important;
+  color: #edf2ff !important;
+  border: 1px solid var(--hub-line);
+}
+
+#githubFileContent {
+  background: #0b1222 !important;
+  color: #edf2ff !important;
+  border: 1px solid var(--hub-line);
+  border-radius: 12px;
+  overflow-x: auto;
+}
+
+/* ACCESSIBILITÉ */
+
+button:focus-visible,
+textarea:focus-visible,
+input:focus-visible {
+  outline: 2px solid #6c5ce7;
+  outline-offset: 3px;
+}
+
+::selection {
+  background: rgba(108,92,231,.40);
+  color: white;
+}
+
+/* RESPONSIVE IPHONE ET TABLETTE */
+
+@media (max-width: 767px) {
+  .main {
+    padding-top: calc(10px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .top-bar {
+    gap: 9px;
+    margin-bottom: 12px;
+  }
+
+  .menu-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .mode {
+    padding: 9px 12px;
+    font-size: 12px;
+  }
+
+  .message {
+    max-width: 94%;
+    padding: 13px 14px;
+  }
+
+  .composer {
+    border-radius: 18px;
+    padding: 12px;
+  }
+
+  textarea {
+    min-height: 60px;
+    max-height: 180px;
+  }
+
+  .tools {
+    gap: 10px;
+  }
+
+  .tool {
+    min-height: 40px;
+    padding: 9px 12px;
+  }
+
+  .welcome {
+    margin-top: 24px;
+  }
+
+  .welcome-actions {
+    gap: 12px;
+  }
+
+  .welcome-card {
+    min-height: 105px;
+  }
+
+  .sidebar {
+    transition: transform .25s ease, opacity .25s ease;
+  }
+}
+
+/* ANIMATIONS DOUCES */
+
+@media (prefers-reduced-motion: no-preference) {
+  .welcome-card,
+  .link-btn,
+  .mode {
+    transition:
+      transform .2s ease,
+      background .2s ease,
+      border-color .2s ease,
+      box-shadow .2s ease;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+    animation-duration: .01ms !important;
+  }
+}
