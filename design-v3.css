@@ -376,3 +376,38 @@ input:focus-visible {
     animation-duration: .01ms !important;
   }
 }
+
+/* =========================================
+   AI HUB V3 — CORRECTION BARRE LATÉRALE
+   ========================================= */
+
+.sidebar {
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  transition: left .3s ease !important;
+}
+
+.sidebar .session-list {
+  flex: 0 0 auto !important;
+  min-height: 120px;
+  max-height: 34vh;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  .sidebar {
+    width: min(300px, 88vw);
+    max-width: 88vw;
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .sidebar .session-list {
+    max-height: 28vh;
+  }
+}
