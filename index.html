@@ -587,17 +587,23 @@ function closeGitHubFile() {
 
 async function analyzeGitHubFile() {
   const analysis = document.getElementById("githubAnalysis");
-  const fileName = document.getElementById("githubFileName").textContent;
-  const fileContent = document.getElementById("githubFileContent").textContent;
+  const fileNameElement = document.getElementById("githubFileName");
+  const contentElement = document.getElementById("githubFileContent");
+
+  if (!analysis || !fileNameElement || !contentElement) {
+    alert("Espace d'analyse introuvable.");
+    return;
+  }
+
+  const fileName = fileNameElement.textContent;
+  const fileContent = contentElement.textContent;
 
   analysis.style.display = "block";
-  analysis.textContent = "🧠 Analyse du fichier en cours...";
+  analysis.textContent = "🧠 Analyse en cours...";
 
   try {
     const prompt = `
-Tu es un développeur expert.
-
-Analyse ce fichier provenant du dépôt GitHub ${githubCurrentRepo}.
+Analyse ce fichier du dépôt ${githubCurrentRepo}.
 Fichier : ${fileName}
 
 Code :
@@ -605,8 +611,7 @@ Code :
 ${fileContent}
 \`\`\`
 
-Explique son fonctionnement, repère les bugs,
-propose des améliorations et signale les risques.
+Explique son fonctionnement, repère les bugs et propose des améliorations.
 Ne modifie aucun fichier.
 `;
 
@@ -623,25 +628,108 @@ Ne modifie aucun fichier.
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.error || "Erreur pendant l'analyse.");
+      throw new Error(result.error || "Erreur d'analyse.");
     }
 
-    const answer = result.choices?.[0]?.message?.content;
-
-    if (!answer) {
-      throw new Error("L'IA n'a retourné aucune réponse.");
-    }
-
-    analysis.textContent = answer;
+    analysis.textContent =
+      result.choices?.[0]?.message?.content ||
+      "Aucune réponse de l'IA.";
 
   } catch (error) {
-    analysis.textContent = "❌ Erreur : " + error.message;
+    analysis.textContent = "❌ " + error.message;
   }
 }
 
 
 // ========================================
-// PRÉPARATION DES MODIFICATIONS AVEC L'IA
+// PRÉPARER UNE MODIFICATION
+// ========================================
+
+async function prepareGitHubModification() {
+  const promptInput = document.getElementById("githubModificationPrompt");
+  const resultBox = document.getElementById("githubModificationResult");
+  const contentElement = document.getElementById("githubFileContent");
+  const nameElement = document.getElementById("githubFileName");
+
+  if (!promptInput || !resultBox || !contentElement || !nameElement) {
+    alert("Espace de modification introuvable.");
+    return;
+  }
+
+  const request = promptInput.value.trim();
+  const content = contentElement.textContent.trim();
+  const fileName = nameElement.textContent.trim();
+
+  if (!request) {
+    resultBox.style.display = "block";
+    resultBox.textContent = "Décris la modification souhaitée.";
+    return;
+  }
+
+  if (!content) {
+    resultBox.style.display = "block";
+    resultBox.textContent = "Aucun fichier chargé.";
+    return;
+  }
+
+  resultBox.style.display = "block";
+  resultBox.textContent = "🧠 Préparation de la modification...";
+
+  try {
+    const prompt = `
+Tu es un développeur expert.
+
+Dépôt : ${githubCurrentRepo}
+Fichier : ${fileName}
+
+DEMANDE :
+${request}
+
+CONTENU ACTUEL :
+\`\`\`
+${content}
+\`\`\`
+
+Prépare un patch unifié au format diff.
+Explique ensuite les changements et les précautions.
+
+Respecte impérativement ces règles :
+- Ne modifie aucun autre fichier.
+- Préserve les fonctionnalités existantes.
+- N'invente pas de code absent du fichier.
+- Fournis le patch dans un bloc \`\`\`diff.
+- Ne prétends pas avoir enregistré les modifications.
+- N'effectue aucune écriture sur GitHub.
+`;
+
+    const response = await fetch(PROXY_URL, {
+      method: "POST",
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({
+        mode: "auto",
+        messages: [{ role: "user", content: prompt }],
+        stream: false
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur de préparation.");
+    }
+
+    resultBox.textContent =
+      result.choices?.[0]?.message?.content ||
+      "L'IA n'a retourné aucune proposition.";
+
+  } catch (error) {
+    resultBox.textContent = "❌ " + error.message;
+  }
+}
+
+
+// ========================================
+// COPIER LE PATCH
 // ========================================
 
 async function copyGitHubPatch() {
@@ -652,11 +740,12 @@ async function copyGitHubPatch() {
     return;
   }
 
-  const result = resultBox.textContent;
-  const match = result.match(/```diff\s*([\s\S]*?)```/i);
+  const match = resultBox.textContent.match(
+    /```diff\s*([\s\S]*?)```/i
+  );
 
   if (!match) {
-    alert("Aucun patch diff trouvé dans la proposition.");
+    alert("Aucun patch diff trouvé. Prépare d'abord une modification.");
     return;
   }
 
@@ -665,27 +754,49 @@ async function copyGitHubPatch() {
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(patch);
-    } else {
-      const textarea = document.createElement("textarea");
-      textarea.value = patch;
-      textarea.style.position = "fixed";
-      textarea.style.opacity = "0";
-      document.body.appendChild(textarea);
-      textarea.select();
-
-      const copied = document.execCommand("copy");
-      textarea.remove();
-
-      if (!copied) {
-        throw new Error("Copie impossible sur cet appareil.");
-      }
+      alert("✅ Patch copié !");
+      return;
     }
-
-    alert("✅ Patch copié !");
   } catch (error) {
-    alert("❌ Impossible de copier : " + error.message);
+    // On passe à la méthode de secours.
   }
+
+  let fallback = document.getElementById("githubPatchFallback");
+
+  if (!fallback) {
+    fallback = document.createElement("textarea");
+    fallback.id = "githubPatchFallback";
+    fallback.readOnly = true;
+    fallback.style.cssText = `
+      display:block;
+      width:100%;
+      min-height:180px;
+      margin-top:15px;
+      padding:12px;
+      background:#0b1220;
+      color:white;
+      border:1px solid #64748b;
+      border-radius:10px;
+      font-size:13px;
+      white-space:pre;
+    `;
+
+    resultBox.insertAdjacentElement("afterend", fallback);
+  }
+
+  fallback.value = patch;
+  fallback.style.display = "block";
+  fallback.focus();
+  fallback.select();
+  fallback.setSelectionRange(0, patch.length);
+
+  alert(
+    "La copie automatique est bloquée. " +
+    "Le patch est affiché dans la zone juste en dessous : " +
+    "maintiens ton doigt dessus pour le copier."
+  );
 }
+
 
 async function testGitHubConnection() {
   try {
