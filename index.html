@@ -644,98 +644,48 @@ Ne modifie aucun fichier.
 // PRÉPARATION DES MODIFICATIONS AVEC L'IA
 // ========================================
 
-async function prepareGitHubModification() {
-  const promptInput = document.getElementById("githubModificationPrompt");
+async function copyGitHubPatch() {
   const resultBox = document.getElementById("githubModificationResult");
-  const fileContentElement = document.getElementById("githubFileContent");
-  const fileNameElement = document.getElementById("githubFileName");
 
-  if (!promptInput || !resultBox || !fileContentElement || !fileNameElement) {
-    alert("Certains éléments de l'espace GitHub sont introuvables.");
+  if (!resultBox || !resultBox.textContent.trim()) {
+    alert("Aucune proposition à copier.");
     return;
   }
 
-  const userRequest = promptInput.value.trim();
-  const fileContent = fileContentElement.textContent.trim();
-  const fileName = fileNameElement.textContent.trim();
+  const result = resultBox.textContent;
+  const match = result.match(/```diff\s*([\s\S]*?)```/i);
 
-  if (!userRequest) {
-    resultBox.style.display = "block";
-    resultBox.textContent = "⚠️ Décris d'abord la modification souhaitée.";
+  if (!match) {
+    alert("Aucun patch diff trouvé dans la proposition.");
     return;
   }
 
-  if (!fileContent || fileContent.startsWith("Erreur :")) {
-    resultBox.style.display = "block";
-    resultBox.textContent = "⚠️ Aucun fichier valide n'est chargé.";
-    return;
-  }
-
-  resultBox.style.display = "block";
-  resultBox.textContent = "🧠 Préparation en cours...";
+  const patch = match[1].trim();
 
   try {
-    const prompt = `
-Tu es un développeur expert.
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(patch);
+    } else {
+      const textarea = document.createElement("textarea");
+      textarea.value = patch;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
 
-Dépôt : ${githubCurrentRepo}
-Fichier : ${fileName}
+      const copied = document.execCommand("copy");
+      textarea.remove();
 
-DEMANDE :
-${userRequest}
-
-CONTENU ACTUEL :
-\`\`\`
-${fileContent}
-\`\`\`
-
-Ta mission :
-1. Analyse précisément le fichier.
-2. Prépare les modifications demandées.
-3. Fournis un patch unifié (diff).
-4. Explique les changements et leurs conséquences.
-5. Signale les précautions à prendre.
-
-IMPORTANT :
-- Ne modifie aucun autre fichier.
-- Préserve les fonctionnalités existantes.
-- N'invente pas de contenu absent du fichier.
-- Ne prétends pas avoir enregistré les modifications.
-- Aucune écriture automatique sur GitHub.
-- Si la demande manque de précision, explique-le.
-`;
-
-    const response = await fetch(PROXY_URL, {
-      method: "POST",
-      headers: await getAuthHeaders(),
-      body: JSON.stringify({
-        mode: "auto",
-        messages: [{ role: "user", content: prompt }],
-        stream: false
-      })
-    });
-
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        result.error || "Erreur pendant la préparation."
-      );
+      if (!copied) {
+        throw new Error("Copie impossible sur cet appareil.");
+      }
     }
 
-    const answer = result.choices?.[0]?.message?.content;
-
-    if (!answer) {
-      throw new Error("L'IA n'a retourné aucune proposition.");
-    }
-
-    resultBox.textContent = answer;
-
+    alert("✅ Patch copié !");
   } catch (error) {
-    resultBox.textContent = "❌ Erreur : " + error.message;
+    alert("❌ Impossible de copier : " + error.message);
   }
 }
-
 
 async function testGitHubConnection() {
   try {
