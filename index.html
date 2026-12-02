@@ -291,6 +291,53 @@ body.authenticated #authScreen {
   line-height:1.6;
   font-size:14px;
 "></div>
+<div id="githubModification" style="
+  margin-top:25px;
+  padding:18px;
+  border-radius:14px;
+  background:#171e2b;
+  color:#f1f5f9;
+">
+  <h3>🛠️ Modifier avec l'IA</h3>
+
+  <p>Décris ce que tu souhaites modifier dans ce fichier.</p>
+
+  <textarea
+    id="githubModificationPrompt"
+    placeholder="Exemple : corrige les bugs de ce fichier sans toucher aux autres fonctionnalités..."
+    rows="5"
+    style="
+      width:100%;
+      box-sizing:border-box;
+      padding:14px;
+      border-radius:10px;
+      background:#0b1220;
+      color:white;
+      border:1px solid #39445a;
+      font-size:14px;
+      resize:vertical;
+    "
+  ></textarea>
+
+  <button
+    class="link-btn"
+    onclick="prepareGitHubModification()"
+    style="width:100%;margin-top:12px;"
+  >
+    ✨ Préparer la modification
+  </button>
+
+  <div id="githubModificationResult" style="
+    display:none;
+    margin-top:18px;
+    padding:15px;
+    border-radius:10px;
+    background:#0b1220;
+    color:#f1f5f9;
+    white-space:pre-wrap;
+    overflow-wrap:anywhere;
+  "></div>
+</div>
   <pre id="githubFileContent" style="
     white-space:pre-wrap;
     overflow-wrap:anywhere;
