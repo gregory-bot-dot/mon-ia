@@ -303,6 +303,24 @@ async function testGitHubConnection() {
         headers: await getAuthHeaders()
       }
     );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur GitHub");
+    }
+
+    const names = result.repositories
+      .map(repo => repo.full_name)
+      .join("\n");
+
+    alert("✅ Connexion GitHub réussie !\n\nDépôts accessibles :\n" + names);
+
+  } catch (error) {
+    alert("❌ Échec de connexion GitHub :\n" + error.message);
+  }
+}
+
 async function testGitHubFiles() {
   try {
     const response = await fetch(
@@ -325,22 +343,6 @@ async function testGitHubFiles() {
 
   } catch (error) {
     alert("Erreur : " + error.message);
-  }
-}
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || "Erreur GitHub");
-    }
-
-    const names = result.repositories
-      .map(repo => repo.full_name)
-      .join("\n");
-
-    alert("✅ Connexion GitHub réussie !\n\nDépôts accessibles :\n" + names);
-
-  } catch (error) {
-    alert("❌ Échec de connexion GitHub :\n" + error.message);
   }
 }
 document.getElementById("loginForm").addEventListener("submit", async function(e) {
