@@ -577,6 +577,7 @@ function closeGitHubFile() {
   });
 }
 
+
 async function analyzeGitHubFile() {
   const analysis = document.getElementById("githubAnalysis");
   const fileName = document.getElementById("githubFileName").textContent;
@@ -590,22 +591,16 @@ async function analyzeGitHubFile() {
 Tu es un développeur expert.
 
 Analyse ce fichier provenant du dépôt GitHub ${githubCurrentRepo}.
-
 Fichier : ${fileName}
 
-Voici le code :
+Code :
 \`\`\`
 ${fileContent}
 \`\`\`
 
-Je veux :
-1. Une explication simple de son fonctionnement.
-2. Les éventuels bugs ou erreurs.
-3. Les améliorations possibles.
-4. Les risques de casser d'autres fonctionnalités.
-5. Tes recommandations.
-
-Ne modifie aucun fichier. Présente uniquement ton analyse.
+Explique son fonctionnement, repère les bugs,
+propose des améliorations et signale les risques.
+Ne modifie aucun fichier.
 `;
 
     const response = await fetch(PROXY_URL, {
@@ -613,36 +608,64 @@ Ne modifie aucun fichier. Présente uniquement ton analyse.
       headers: await getAuthHeaders(),
       body: JSON.stringify({
         mode: "auto",
-        messages: [
-          {
-            role: "user",
-            content: prompt
-          }
-        ],
+        messages: [{ role: "user", content: prompt }],
         stream: false
       })
     });
 
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur pendant l'analyse.");
+    }
+
+    const answer = result.choices?.[0]?.message?.content;
+
+    if (!answer) {
+      throw new Error("L'IA n'a retourné aucune réponse.");
+    }
+
+    analysis.textContent = answer;
+
+  } catch (error) {
+    analysis.textContent = "❌ Erreur : " + error.message;
+  }
+}
+
+
+// ========================================
+// PRÉPARATION DES MODIFICATIONS AVEC L'IA
+// ========================================
+
 async function prepareGitHubModification() {
   const promptInput = document.getElementById("githubModificationPrompt");
   const resultBox = document.getElementById("githubModificationResult");
+  const fileContentElement = document.getElementById("githubFileContent");
+  const fileNameElement = document.getElementById("githubFileName");
+
+  if (!promptInput || !resultBox || !fileContentElement || !fileNameElement) {
+    alert("Certains éléments de l'espace GitHub sont introuvables.");
+    return;
+  }
 
   const userRequest = promptInput.value.trim();
-  const fileContent = document.getElementById("githubFileContent").textContent;
-  const fileName = document.getElementById("githubFileName").textContent;
+  const fileContent = fileContentElement.textContent.trim();
+  const fileName = fileNameElement.textContent.trim();
 
   if (!userRequest) {
-    alert("Décris d'abord la modification souhaitée.");
+    resultBox.style.display = "block";
+    resultBox.textContent = "⚠️ Décris d'abord la modification souhaitée.";
     return;
   }
 
   if (!fileContent || fileContent.startsWith("Erreur :")) {
-    alert("Aucun fichier valide n'est chargé.");
+    resultBox.style.display = "block";
+    resultBox.textContent = "⚠️ Aucun fichier valide n'est chargé.";
     return;
   }
 
   resultBox.style.display = "block";
-  resultBox.textContent = "🧠 Préparation de la modification en cours...";
+  resultBox.textContent = "🧠 Préparation en cours...";
 
   try {
     const prompt = `
@@ -654,7 +677,7 @@ Fichier : ${fileName}
 DEMANDE :
 ${userRequest}
 
-CONTENU ACTUEL DU FICHIER :
+CONTENU ACTUEL :
 \`\`\`
 ${fileContent}
 \`\`\`
@@ -662,18 +685,17 @@ ${fileContent}
 Ta mission :
 1. Analyse précisément le fichier.
 2. Prépare les modifications demandées.
-3. Fournis un patch unifié (diff) applicable au fichier.
+3. Fournis un patch unifié (diff).
 4. Explique les changements et leurs conséquences.
-5. Signale les éventuelles précautions à prendre.
+5. Signale les précautions à prendre.
 
 IMPORTANT :
-- Ne modifie pas les autres fichiers.
-- Ne supprime aucune fonctionnalité existante sans nécessité.
+- Ne modifie aucun autre fichier.
+- Préserve les fonctionnalités existantes.
 - N'invente pas de contenu absent du fichier.
 - Ne prétends pas avoir enregistré les modifications.
-- Si la demande est risquée ou manque de précision, explique-le.
-
-Aucune modification ne doit être appliquée automatiquement.
+- Aucune écriture automatique sur GitHub.
+- Si la demande manque de précision, explique-le.
 `;
 
     const response = await fetch(PROXY_URL, {
@@ -681,12 +703,7 @@ Aucune modification ne doit être appliquée automatiquement.
       headers: await getAuthHeaders(),
       body: JSON.stringify({
         mode: "auto",
-        messages: [
-          {
-            role: "user",
-            content: prompt
-          }
-        ],
+        messages: [{ role: "user", content: prompt }],
         stream: false
       })
     });
@@ -694,13 +711,15 @@ Aucune modification ne doit être appliquée automatiquement.
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.error || "Erreur pendant la préparation.");
+      throw new Error(
+        result.error || "Erreur pendant la préparation."
+      );
     }
 
     const answer = result.choices?.[0]?.message?.content;
 
     if (!answer) {
-      throw new Error("L'IA n'a pas retourné de proposition.");
+      throw new Error("L'IA n'a retourné aucune proposition.");
     }
 
     resultBox.textContent = answer;
@@ -710,25 +729,6 @@ Aucune modification ne doit être appliquée automatiquement.
   }
 }
 
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || "Erreur pendant l'analyse IA");
-    }
-
-    const answer =
-      result.choices?.[0]?.message?.content;
-
-    if (!answer) {
-      throw new Error("L'IA n'a pas retourné de réponse.");
-    }
-
-    analysis.textContent = answer;
-
-  } catch (error) {
-    analysis.textContent = "❌ Erreur : " + error.message;
-  }
-}
 
 async function testGitHubConnection() {
   try {
