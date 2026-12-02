@@ -622,6 +622,93 @@ Ne modifie aucun fichier. Présente uniquement ton analyse.
       })
     });
 
+async function prepareGitHubModification() {
+  const promptInput = document.getElementById("githubModificationPrompt");
+  const resultBox = document.getElementById("githubModificationResult");
+
+  const userRequest = promptInput.value.trim();
+  const fileContent = document.getElementById("githubFileContent").textContent;
+  const fileName = document.getElementById("githubFileName").textContent;
+
+  if (!userRequest) {
+    alert("Décris d'abord la modification souhaitée.");
+    return;
+  }
+
+  if (!fileContent || fileContent.startsWith("Erreur :")) {
+    alert("Aucun fichier valide n'est chargé.");
+    return;
+  }
+
+  resultBox.style.display = "block";
+  resultBox.textContent = "🧠 Préparation de la modification en cours...";
+
+  try {
+    const prompt = `
+Tu es un développeur expert.
+
+Dépôt : ${githubCurrentRepo}
+Fichier : ${fileName}
+
+DEMANDE :
+${userRequest}
+
+CONTENU ACTUEL DU FICHIER :
+\`\`\`
+${fileContent}
+\`\`\`
+
+Ta mission :
+1. Analyse précisément le fichier.
+2. Prépare les modifications demandées.
+3. Fournis un patch unifié (diff) applicable au fichier.
+4. Explique les changements et leurs conséquences.
+5. Signale les éventuelles précautions à prendre.
+
+IMPORTANT :
+- Ne modifie pas les autres fichiers.
+- Ne supprime aucune fonctionnalité existante sans nécessité.
+- N'invente pas de contenu absent du fichier.
+- Ne prétends pas avoir enregistré les modifications.
+- Si la demande est risquée ou manque de précision, explique-le.
+
+Aucune modification ne doit être appliquée automatiquement.
+`;
+
+    const response = await fetch(PROXY_URL, {
+      method: "POST",
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({
+        mode: "auto",
+        messages: [
+          {
+            role: "user",
+            content: prompt
+          }
+        ],
+        stream: false
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur pendant la préparation.");
+    }
+
+    const answer = result.choices?.[0]?.message?.content;
+
+    if (!answer) {
+      throw new Error("L'IA n'a pas retourné de proposition.");
+    }
+
+    resultBox.textContent = answer;
+
+  } catch (error) {
+    resultBox.textContent = "❌ Erreur : " + error.message;
+  }
+}
+
     const result = await response.json();
 
     if (!response.ok) {
