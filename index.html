@@ -170,6 +170,7 @@ body.authenticated #authScreen {
     <button class="new-chat" onclick="newChat()">＋ Nouvelle discussion</button>
     <button class="link-btn" onclick="openStoryLab()">🎬 StoryLab &amp; Avatar Lab</button>
     <button class="link-btn" onclick="openProjects()">📁 Mes projets</button>
+    <button class="link-btn" onclick="testGitHubConnection()">🐙 Tester GitHub</button>
     <div class="session-list" id="sessionList"></div>
 
     <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #25324c;">
@@ -292,7 +293,32 @@ async function getAuthHeaders() {
     "Authorization": "Bearer " + token
   };
 }
+async function testGitHubConnection() {
+  try {
+    const response = await fetch(
+      PROXY_URL + "/github/repos",
+      {
+        method: "GET",
+        headers: await getAuthHeaders()
+      }
+    );
 
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur GitHub");
+    }
+
+    const names = result.repositories
+      .map(repo => repo.full_name)
+      .join("\n");
+
+    alert("✅ Connexion GitHub réussie !\n\nDépôts accessibles :\n" + names);
+
+  } catch (error) {
+    alert("❌ Échec de connexion GitHub :\n" + error.message);
+  }
+}
 document.getElementById("loginForm").addEventListener("submit", async function(e) {
   e.preventDefault();
 
