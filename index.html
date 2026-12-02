@@ -171,6 +171,7 @@ body.authenticated #authScreen {
     <button class="link-btn" onclick="openStoryLab()">🎬 StoryLab &amp; Avatar Lab</button>
     <button class="link-btn" onclick="openProjects()">📁 Mes projets</button>
     <button class="link-btn" onclick="testGitHubConnection()">🐙 Tester GitHub</button>
+    <button class="link-btn" onclick="testGitHubFiles()">📂 Explorer les fichiers</button>
     <div class="session-list" id="sessionList"></div>
 
     <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #25324c;">
@@ -302,7 +303,30 @@ async function testGitHubConnection() {
         headers: await getAuthHeaders()
       }
     );
+async function testGitHubFiles() {
+  try {
+    const response = await fetch(
+      PROXY_URL + "/github/tree?repo=" +
+      encodeURIComponent("gregory-bot-dot/Family-Hub"),
+      {
+        method: "GET",
+        headers: await getAuthHeaders()
+      }
+    );
 
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur de lecture");
+    }
+
+    alert("Lecture GitHub réussie !\n\n" +
+      JSON.stringify(result, null, 2).slice(0, 2500));
+
+  } catch (error) {
+    alert("Erreur : " + error.message);
+  }
+}
     const result = await response.json();
 
     if (!response.ok) {
