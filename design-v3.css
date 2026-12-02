@@ -411,3 +411,14 @@ input:focus-visible {
     max-height: 28vh;
   }
 }
+
+/* CORRECTION — BARRE LATÉRALE ENTIÈREMENT MASQUÉE */
+@media (max-width: 767px) {
+  .sidebar {
+    left: calc(0px - min(300px, 88vw)) !important;
+  }
+
+  .sidebar.open {
+    left: 0 !important;
+  }
+}
