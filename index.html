@@ -656,6 +656,9 @@ async function readGitHubFile(path) {
 
     // Conservation du SHA du fichier chargé
     content.dataset.sha = result.sha;
+    content.dataset.path = result.path;
+    content.dataset.branch = result.branch;
+    content.dataset.repository = result.repository;
 
     // Affichage du contenu
     content.textContent = result.content;
@@ -790,6 +793,7 @@ function confirmGitHubModification() {
 }
 
 
+
 async function prepareGitHubModification() {
   const promptInput = document.getElementById("githubModificationPrompt");
   const resultBox = document.getElementById("githubModificationResult");
@@ -812,14 +816,30 @@ async function prepareGitHubModification() {
     diffContent.replaceChildren();
     diffContent.style.display = "block";
   }
+
   if (toggleButton) toggleButton.textContent = "Masquer";
   if (addedLabel) addedLabel.textContent = "+ 0 ajout";
   if (removedLabel) removedLabel.textContent = "− 0 suppression";
   if (summaryLabel) summaryLabel.textContent = "Analyse en attente";
 
+  // Suppression de toute ancienne proposition
+  delete resultBox.dataset.updatedContent;
+  delete resultBox.dataset.filePath;
+  delete resultBox.dataset.fileSha;
+  delete resultBox.dataset.branch;
+  delete resultBox.dataset.repository;
+
   const request = promptInput.value.trim();
-  const content = contentElement.textContent.trim();
+
+  // Ne pas utiliser trim() sur le contenu :
+  // les espaces et retours à la ligne doivent être conservés.
+  const content = contentElement.textContent;
   const fileName = nameElement.textContent.trim();
+
+  const sha = contentElement.dataset.sha;
+  const path = contentElement.dataset.path;
+  const branch = contentElement.dataset.branch;
+  const repository = contentElement.dataset.repository;
 
   if (!request) {
     resultBox.style.display = "block";
@@ -827,9 +847,23 @@ async function prepareGitHubModification() {
     return;
   }
 
-  if (!content) {
+  if (!content.trim()) {
     resultBox.style.display = "block";
     resultBox.textContent = "Aucun fichier chargé.";
+    return;
+  }
+
+  if (!sha || !path || !branch || !repository) {
+    resultBox.style.display = "block";
+    resultBox.textContent =
+      "Informations du fichier incomplètes. Recharge le fichier depuis GitHub.";
+    return;
+  }
+
+  if (repository !== githubCurrentRepo) {
+    resultBox.style.display = "block";
+    resultBox.textContent =
+      "Le dépôt sélectionné ne correspond plus au fichier chargé. Recharge-le.";
     return;
   }
 
@@ -840,27 +874,45 @@ async function prepareGitHubModification() {
     const prompt = `
 Tu es un développeur expert.
 
-Dépôt : ${githubCurrentRepo}
-Fichier : ${fileName}
+DÉPÔT : ${repository}
+BRANCHE : ${branch}
+FICHIER : ${path}
 
 DEMANDE :
 ${request}
 
-CONTENU ACTUEL :
-\`\`\`
-${content}
-\`\`\`
+CONTENU ACTUEL DU FICHIER
+Le contenu ci-dessous est une chaîne JSON.
+Interprète-la comme le contenu intégral du fichier :
+${JSON.stringify(content)}
 
-Prépare un patch unifié au format diff.
-Explique ensuite les changements et les précautions.
+MISSION :
+Prépare une version complète et modifiée du fichier.
 
-Respecte impérativement ces règles :
-- Ne modifie aucun autre fichier.
-- Préserve les fonctionnalités existantes.
-- N'invente pas de code absent du fichier.
-- Fournis le patch dans un bloc \`\`\`diff.
-- Ne prétends pas avoir enregistré les modifications.
-- N'effectue aucune écriture sur GitHub.
+RÈGLES IMPÉRATIVES :
+- Modifie uniquement ce qui est demandé.
+- Préserve toutes les fonctionnalités existantes.
+- Ne supprime aucune fonctionnalité sans demande explicite.
+- Conserve les parties du fichier qui ne nécessitent aucune modification.
+- Ne remplace jamais le fichier par un extrait.
+- Le contenu final doit être le fichier complet, prêt à être enregistré.
+- Prépare également un patch unifié correspondant exactement au fichier final.
+- N'invente pas de code absent du projet.
+- N'affirme jamais que le fichier a déjà été enregistré.
+
+FORMAT DE RÉPONSE :
+Retourne exclusivement un objet JSON valide, sans texte avant ou après.
+Il doit contenir exactement ces trois propriétés :
+
+{
+  "summary": "Résumé court des changements",
+  "diff": "Contenu du patch unifié",
+  "updatedContent": "Contenu intégral du fichier modifié"
+}
+
+Respecte les règles d'échappement JSON.
+Les retours à la ligne et guillemets doivent être correctement échappés.
+Le contenu de updatedContent doit être complet, sans omission.
 `;
 
     const response = await fetch(PROXY_URL, {
@@ -880,32 +932,68 @@ Respecte impérativement ces règles :
     }
 
     const answer =
-      result.choices?.[0]?.message?.content ||
-      "L'IA n'a retourné aucune proposition.";
+      result.choices?.[0]?.message?.content || "";
 
-    resultBox.textContent = answer;
-
-    const match = answer.match(/```diff\s*([\s\S]*?)```/i);
-
-    if (!previewBox || !diffContent) return;
-
-    previewBox.style.display = "block";
-
-    if (!match || !match[1].trim()) {
-      diffContent.textContent =
-        "Aucun bloc diff détecté dans la réponse de l'IA.";
-
-      if (summaryLabel) {
-        summaryLabel.textContent = "Aucune modification détectée";
-      }
-      return;
+    if (!answer.trim()) {
+      throw new Error("L'IA n'a retourné aucune proposition.");
     }
 
-    const lines = match[1].replace(/\r/g, "").split("\n");
+    // Accepte un JSON brut ou entouré d'une clôture Markdown.
+    const jsonMatch = answer.match(
+      /```(?:json)?\s*([\s\S]*?)```/i
+    );
+
+    const jsonText = jsonMatch
+      ? jsonMatch[1].trim()
+      : answer.trim();
+
+    let proposal;
+
+    try {
+      proposal = JSON.parse(jsonText);
+    } catch {
+      throw new Error(
+        "La réponse de l'IA n'est pas un JSON valide. Aucune modification préparée."
+      );
+    }
+
+    if (
+      !proposal ||
+      typeof proposal.summary !== "string" ||
+      typeof proposal.diff !== "string" ||
+      typeof proposal.updatedContent !== "string" ||
+      !proposal.diff.trim() ||
+      !proposal.updatedContent.trim()
+    ) {
+      throw new Error(
+        "La proposition est incomplète. Aucun fichier ne pourra être envoyé."
+      );
+    }
+
+    // Conservation du fichier complet et de son identité.
+    resultBox.dataset.updatedContent = proposal.updatedContent;
+    resultBox.dataset.filePath = path;
+    resultBox.dataset.fileSha = sha;
+    resultBox.dataset.branch = branch;
+    resultBox.dataset.repository = repository;
+
+    // Affichage compatible avec le bouton de copie existant.
+    resultBox.textContent =
+      proposal.summary +
+      "\n\n```diff\n" +
+      proposal.diff +
+      "\n```";
+
+    const lines = proposal.diff
+      .replace(/\r/g, "")
+      .split("\n");
 
     let added = 0;
     let removed = 0;
 
+    if (!previewBox || !diffContent) return;
+
+    previewBox.style.display = "block";
     diffContent.replaceChildren();
 
     lines.forEach(lineText => {
@@ -916,7 +1004,10 @@ Respecte impérativement ces règles :
       lineElement.style.minHeight = "18px";
       lineElement.style.borderRadius = "3px";
 
-      if (lineText.startsWith("+") && !lineText.startsWith("+++")) {
+      if (
+        lineText.startsWith("+") &&
+        !lineText.startsWith("+++")
+      ) {
         added++;
         lineElement.style.color = "#86efac";
         lineElement.style.background = "rgba(34,197,94,0.16)";
@@ -950,23 +1041,28 @@ Respecte impérativement ces règles :
 
     if (removedLabel) {
       removedLabel.textContent =
-        "− " + removed + (removed > 1 ? " suppressions" : " suppression");
+        "− " + removed +
+        (removed > 1 ? " suppressions" : " suppression");
     }
 
     if (summaryLabel) {
-      if (added === 0 && removed === 0) {
-        summaryLabel.textContent = "Aucune ligne modifiée";
-      } else {
-        summaryLabel.textContent =
-          (added + removed) + " lignes concernées";
-      }
+      summaryLabel.textContent =
+        (added + removed) + " lignes concernées";
     }
 
   } catch (error) {
+    delete resultBox.dataset.updatedContent;
+    delete resultBox.dataset.filePath;
+    delete resultBox.dataset.fileSha;
+    delete resultBox.dataset.branch;
+    delete resultBox.dataset.repository;
+
     resultBox.textContent = "❌ " + error.message;
+
     if (previewBox) previewBox.style.display = "none";
   }
 }
+
 
 
 
