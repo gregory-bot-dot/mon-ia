@@ -757,9 +757,10 @@ function toggleGitHubDiffPreview() {
 }
 
 
-function confirmGitHubModification() {
+async function confirmGitHubModification() {
   const resultBox = document.getElementById("githubModificationResult");
   const nameElement = document.getElementById("githubFileName");
+  const contentElement = document.getElementById("githubFileContent");
   const addedLabel = document.getElementById("githubDiffAdded");
   const removedLabel = document.getElementById("githubDiffRemoved");
 
@@ -768,29 +769,150 @@ function confirmGitHubModification() {
     return;
   }
 
-  const fileName = nameElement?.textContent || "Fichier inconnu";
+  if (resultBox.dataset.saving === "true") {
+    alert("Une modification est déjà en cours.");
+    return;
+  }
+
+  if (resultBox.dataset.writeSuccess === "true") {
+    alert("Cette modification a déjà été enregistrée.");
+    return;
+  }
+
+  const updatedContent = resultBox.dataset.updatedContent;
+  const path = resultBox.dataset.filePath;
+  const sha = resultBox.dataset.fileSha;
+  const branch = resultBox.dataset.branch;
+  const repository = resultBox.dataset.repository;
+
+  if (
+    typeof updatedContent !== "string" ||
+    !path ||
+    !sha ||
+    !branch ||
+    !repository
+  ) {
+    alert("Proposition incomplète. Recharge le fichier et prépare une nouvelle modification.");
+    return;
+  }
+
+  if (!contentElement || contentElement.dataset.path !== path) {
+    alert("Le fichier affiché ne correspond plus à la proposition.");
+    return;
+  }
+
+  if (
+    contentElement.dataset.sha !== sha ||
+    contentElement.dataset.branch !== branch ||
+    contentElement.dataset.repository !== repository ||
+    githubCurrentRepo !== repository
+  ) {
+    alert("Le fichier ou le dépôt a changé. Recharge le fichier avant de continuer.");
+    return;
+  }
+
+  if (updatedContent.length > 900000) {
+    alert("Le fichier est trop volumineux pour être envoyé.");
+    return;
+  }
+
+  const fileName = nameElement?.textContent || path;
   const added = addedLabel?.textContent || "Ajouts inconnus";
   const removed = removedLabel?.textContent || "Suppressions inconnues";
 
   const confirmed = confirm(
-    "CONFIRMATION DE LA MODIFICATION\n\n" +
+    "⚠️ MODIFICATION RÉELLE SUR GITHUB\n\n" +
+    "Dépôt : " + repository + "\n" +
     "Fichier : " + fileName + "\n" +
+    "Branche : " + branch + "\n\n" +
     added + "\n" +
     removed + "\n\n" +
-    "Confirmer que tu acceptes ce patch ?"
+    "Le fichier complet sera enregistré sur GitHub.\n\n" +
+    "Confirmer définitivement cette modification ?"
   );
 
   if (!confirmed) {
-    alert("Validation annulée. Aucun changement effectué.");
+    alert("Modification annulée. Aucun changement effectué.");
     return;
   }
 
-  alert(
-    "Validation confirmée !\n\n" +
-    "Le patch est accepté, mais aucune écriture " +
-    "n'a encore été effectuée sur GitHub."
-  );
+  resultBox.dataset.saving = "true";
+
+  try {
+    resultBox.textContent =
+      "⏳ Enregistrement de la modification sur GitHub...\n\n" +
+      resultBox.textContent;
+
+    const url = PROXY_URL +
+      "/github/write?repo=" +
+      encodeURIComponent(repository);
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({
+        path: path,
+        sha: sha,
+        content: updatedContent,
+        confirmed: true,
+        branch: branch
+      })
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || result.success !== true) {
+      if (response.status === 409) {
+        throw new Error(
+          "Le fichier a changé sur GitHub. Recharge-le et prépare à nouveau ta modification."
+        );
+      }
+
+      throw new Error(
+        result.error || "Écriture GitHub impossible."
+      );
+    }
+
+    if (!result.sha) {
+      throw new Error(
+        "GitHub a répondu sans retourner le nouveau SHA. Vérifie le fichier avant toute nouvelle tentative."
+      );
+    }
+
+    // Mise à jour du fichier affiché et de son SHA.
+    contentElement.textContent = updatedContent;
+    contentElement.dataset.sha = result.sha;
+
+    // Empêche de réutiliser cette proposition.
+    delete resultBox.dataset.updatedContent;
+    resultBox.dataset.writeSuccess = "true";
+
+    resultBox.textContent =
+      "✅ Modification enregistrée sur GitHub !\n" +
+      "Fichier : " + path + "\n" +
+      "Branche : " + branch + "\n\n" +
+      resultBox.textContent;
+
+    alert(
+      "✅ Modification enregistrée sur GitHub !\n\n" +
+      "Fichier : " + path +
+      (result.commit ? "\nCommit : " + result.commit : "")
+    );
+
+  } catch (error) {
+    alert("❌ " + error.message);
+
+    // En cas d'incertitude sur le résultat,
+    // recharger le fichier depuis GitHub avant de réessayer.
+    resultBox.textContent =
+      "❌ " + error.message + "\n\n" +
+      resultBox.textContent;
+
+  } finally {
+    resultBox.dataset.saving = "false";
+  }
 }
+
 
 
 
