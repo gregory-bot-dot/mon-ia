@@ -1321,7 +1321,7 @@ async function testGitHubProjectTree() {
   try {
     const response = await fetch(
       PROXY_URL + "/github/project-tree?repo=" +
-      encodeURIComponent("gregory-bot-dot/Family-Hub"),
+      encodeURIComponent(githubCurrentRepo),
       {
         method: "GET",
         headers: await getAuthHeaders()
