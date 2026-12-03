@@ -1034,13 +1034,9 @@ async function confirmGitHubModification() {
 }
 
 
-
-
 async function prepareGitHubModification() {
   const promptInput = document.getElementById("githubModificationPrompt");
   const resultBox = document.getElementById("githubModificationResult");
-  const contentElement = document.getElementById("githubFileContent");
-  const nameElement = document.getElementById("githubFileName");
   const previewBox = document.getElementById("githubDiffPreview");
   const diffContent = document.getElementById("githubDiffContent");
   const addedLabel = document.getElementById("githubDiffAdded");
@@ -1048,40 +1044,12 @@ async function prepareGitHubModification() {
   const summaryLabel = document.getElementById("githubDiffSummary");
   const toggleButton = document.getElementById("githubDiffToggle");
 
-  if (!promptInput || !resultBox || !contentElement || !nameElement) {
+  if (!promptInput || !resultBox) {
     alert("Espace de modification introuvable.");
     return;
   }
 
-  if (previewBox) previewBox.style.display = "none";
-  if (diffContent) {
-    diffContent.replaceChildren();
-    diffContent.style.display = "block";
-  }
-
-  if (toggleButton) toggleButton.textContent = "Masquer";
-  if (addedLabel) addedLabel.textContent = "+ 0 ajout";
-  if (removedLabel) removedLabel.textContent = "− 0 suppression";
-  if (summaryLabel) summaryLabel.textContent = "Analyse en attente";
-
-  // Suppression de toute ancienne proposition
-  delete resultBox.dataset.updatedContent;
-  delete resultBox.dataset.filePath;
-  delete resultBox.dataset.fileSha;
-  delete resultBox.dataset.branch;
-  delete resultBox.dataset.repository;
-
   const request = promptInput.value.trim();
-
-  // Ne pas utiliser trim() sur le contenu :
-  // les espaces et retours à la ligne doivent être conservés.
-  const content = contentElement.textContent;
-  const fileName = nameElement.textContent.trim();
-
-  const sha = contentElement.dataset.sha;
-  const path = contentElement.dataset.path;
-  const branch = contentElement.dataset.branch;
-  const repository = contentElement.dataset.repository;
 
   if (!request) {
     resultBox.style.display = "block";
@@ -1089,74 +1057,136 @@ async function prepareGitHubModification() {
     return;
   }
 
-  if (!content.trim()) {
-    resultBox.style.display = "block";
-    resultBox.textContent = "Aucun fichier chargé.";
+  if (!githubCurrentRepo) {
+    alert("Sélectionne d'abord un dépôt GitHub.");
     return;
   }
 
-  if (!sha || !path || !branch || !repository) {
-    resultBox.style.display = "block";
-    resultBox.textContent =
-      "Informations du fichier incomplètes. Recharge le fichier depuis GitHub.";
-    return;
-  }
+  // Effacer toute ancienne proposition.
+  delete resultBox._multiFileProposal;
+  delete resultBox.dataset.writeSuccess;
 
-  if (repository !== githubCurrentRepo) {
-    resultBox.style.display = "block";
-    resultBox.textContent =
-      "Le dépôt sélectionné ne correspond plus au fichier chargé. Recharge-le.";
-    return;
-  }
+  if (previewBox) previewBox.style.display = "none";
+  if (diffContent) diffContent.replaceChildren();
+  if (addedLabel) addedLabel.textContent = "+ 0 ajout";
+  if (removedLabel) removedLabel.textContent = "− 0 suppression";
+  if (summaryLabel) summaryLabel.textContent = "Analyse en attente";
+  if (toggleButton) toggleButton.textContent = "Masquer";
 
   resultBox.style.display = "block";
-  resultBox.textContent = "🧠 Préparation de la modification...";
+  resultBox.textContent = "📚 Lecture de l'ensemble du projet...";
 
   try {
+    // 1. Lecture complète du projet depuis GitHub.
+    const project = await readGitHubProjectFiles();
+
+    if (!project.files || !project.files.length) {
+      throw new Error("Aucun fichier exploitable trouvé dans le projet.");
+    }
+
+    if (!project.commit || !project.branch) {
+      throw new Error("Informations de branche ou de commit manquantes.");
+    }
+
+    // Limite de contexte pour éviter une requête trop volumineuse.
+    const projectText = JSON.stringify(project.files);
+
+    if (projectText.length > 300000) {
+      throw new Error(
+        "Le projet dépasse actuellement la limite de contexte de préparation (300 000 caractères). " +
+        "Aucun changement n'a été effectué."
+      );
+    }
+
+    resultBox.textContent =
+      "🧠 Analyse du projet et préparation des fichiers...";
+
+    // 2. Construire le contexte transmis à l'IA.
     const prompt = `
-Tu es un développeur expert.
+Tu es un ingénieur logiciel senior chargé de modifier un projet existant.
 
-DÉPÔT : ${repository}
-BRANCHE : ${branch}
-FICHIER : ${path}
+DÉPÔT : ${project.repository}
+BRANCHE : ${project.branch}
+COMMIT DE BASE : ${project.commit}
 
-DEMANDE :
+DEMANDE DE L'UTILISATEUR :
 ${request}
 
-CONTENU ACTUEL DU FICHIER
-Le contenu ci-dessous est une chaîne JSON.
-Interprète-la comme le contenu intégral du fichier :
-${JSON.stringify(content)}
+FICHIERS ACTUELS DU PROJET :
+Le tableau JSON suivant contient les chemins, SHA et contenus complets des fichiers accessibles.
+${projectText}
 
 MISSION :
-Prépare une version complète et modifiée du fichier.
+Analyse le projet dans son ensemble.
+Comprends les liens entre les fichiers, les dépendances, les fonctions existantes et l'organisation du code.
+Identifie tous les fichiers nécessaires pour réaliser correctement la demande.
 
-RÈGLES IMPÉRATIVES :
-- Modifie uniquement ce qui est demandé.
-- Préserve toutes les fonctionnalités existantes.
-- Ne supprime aucune fonctionnalité sans demande explicite.
-- Conserve les parties du fichier qui ne nécessitent aucune modification.
-- Ne remplace jamais le fichier par un extrait.
-- Le contenu final doit être le fichier complet, prêt à être enregistré.
-- Prépare également un patch unifié correspondant exactement au fichier final.
-- N'invente pas de code absent du projet.
-- N'affirme jamais que le fichier a déjà été enregistré.
+Tu peux :
+- créer un fichier ;
+- modifier un fichier existant ;
+- supprimer un fichier uniquement si cela est explicitement nécessaire.
+
+RÈGLES ABSOLUES :
+- Ne modifie que les fichiers réellement nécessaires.
+- Préserve les fonctionnalités existantes.
+- Respecte l'architecture et les conventions du projet.
+- Vérifie les dépendances entre HTML, CSS, JavaScript et autres fichiers.
+- Ne crée pas de doublons de fonctions ou de styles.
+- Ne remplace jamais un fichier complet par un extrait.
+- Pour chaque création ou modification, fournis le contenu intégral du fichier final.
+- Pour chaque suppression, ne fournis aucun contenu.
+- Ne prétends jamais avoir enregistré les changements.
+- Ne propose pas de modification si la demande ne nécessite aucun changement.
+- Ne crée pas de fichier pour simplement contourner une difficulté.
+- N'invente pas de fichiers ou de fonctions prétendument présents dans le projet.
+- Les chemins doivent être relatifs à la racine du dépôt.
 
 FORMAT DE RÉPONSE :
-Retourne exclusivement un objet JSON valide, sans texte avant ou après.
-Il doit contenir exactement ces trois propriétés :
+Retourne exclusivement un JSON valide, sans texte avant ou après.
+
+Structure obligatoire :
 
 {
-  "summary": "Résumé court des changements",
-  "diff": "Contenu du patch unifié",
-  "updatedContent": "Contenu intégral du fichier modifié"
+  "summary": "Résumé général de la modification",
+  "changes": [
+    {
+      "path": "chemin/du/fichier",
+      "operation": "update",
+      "reason": "Pourquoi ce fichier doit être modifié",
+      "content": "Contenu intégral final du fichier",
+      "diff": "Patch unifié exact de ce fichier"
+    },
+    {
+      "path": "nouveau/fichier.js",
+      "operation": "create",
+      "reason": "Pourquoi ce fichier doit être créé",
+      "content": "Contenu intégral du nouveau fichier",
+      "diff": "Patch unifié de création"
+    },
+    {
+      "path": "ancien/fichier.js",
+      "operation": "delete",
+      "reason": "Pourquoi ce fichier doit être supprimé",
+      "content": "",
+      "diff": "Patch unifié de suppression"
+    }
+  ]
 }
 
-Respecte les règles d'échappement JSON.
-Les retours à la ligne et guillemets doivent être correctement échappés.
-Le contenu de updatedContent doit être complet, sans omission.
+CONSIGNES :
+- operation doit être exactement "create", "update" ou "delete".
+- Chaque chemin doit apparaître une seule fois.
+- Pour update, le fichier doit déjà exister.
+- Pour create, le fichier ne doit pas déjà exister.
+- Pour delete, le fichier doit déjà exister.
+- Le champ content doit contenir le fichier complet pour create et update.
+- Le champ diff doit correspondre exactement au changement proposé.
+- Ne retourne aucun SHA : ils seront vérifiés depuis GitHub.
+- Maximum 30 fichiers.
+- Si aucun changement n'est nécessaire, retourne changes: [].
 `;
 
+    // 3. Appel à l'IA.
     const response = await fetch(PROXY_URL, {
       method: "POST",
       headers: await getAuthHeaders(),
@@ -1170,7 +1200,7 @@ Le contenu de updatedContent doit être complet, sans omission.
     const result = await response.json();
 
     if (!response.ok) {
-      throw new Error(result.error || "Erreur de préparation.");
+      throw new Error(result.error || "Erreur pendant l'analyse IA.");
     }
 
     const answer =
@@ -1180,14 +1210,12 @@ Le contenu de updatedContent doit être complet, sans omission.
       throw new Error("L'IA n'a retourné aucune proposition.");
     }
 
-    // Accepte un JSON brut ou entouré d'une clôture Markdown.
-    const jsonMatch = answer.match(
+    // 4. Extraire le JSON.
+    const match = answer.match(
       /```(?:json)?\s*([\s\S]*?)```/i
     );
 
-    const jsonText = jsonMatch
-      ? jsonMatch[1].trim()
-      : answer.trim();
+    const jsonText = match ? match[1].trim() : answer.trim();
 
     let proposal;
 
@@ -1195,113 +1223,228 @@ Le contenu de updatedContent doit être complet, sans omission.
       proposal = JSON.parse(jsonText);
     } catch {
       throw new Error(
-        "La réponse de l'IA n'est pas un JSON valide. Aucune modification préparée."
+        "La réponse de l'IA n'est pas un JSON valide. Aucun changement préparé."
       );
     }
 
     if (
       !proposal ||
       typeof proposal.summary !== "string" ||
-      typeof proposal.diff !== "string" ||
-      typeof proposal.updatedContent !== "string" ||
-      !proposal.diff.trim() ||
-      !proposal.updatedContent.trim()
+      !Array.isArray(proposal.changes)
     ) {
-      throw new Error(
-        "La proposition est incomplète. Aucun fichier ne pourra être envoyé."
-      );
+      throw new Error("La proposition de l'IA est incomplète.");
     }
 
-    // Conservation du fichier complet et de son identité.
-    resultBox.dataset.updatedContent = proposal.updatedContent;
-    resultBox.dataset.filePath = path;
-    resultBox.dataset.fileSha = sha;
-    resultBox.dataset.branch = branch;
-    resultBox.dataset.repository = repository;
+    if (proposal.changes.length === 0) {
+      resultBox.textContent =
+        "ℹ️ Aucun changement nécessaire.\n\n" +
+        (proposal.summary || "L'IA n'a identifié aucun fichier à modifier.");
+      return;
+    }
 
-    // Affichage compatible avec le bouton de copie existant.
-    resultBox.textContent =
-      proposal.summary +
-      "\n\n```diff\n" +
-      proposal.diff +
-      "\n```";
+    if (proposal.changes.length > 30) {
+      throw new Error("La proposition dépasse la limite de 30 fichiers.");
+    }
 
-    const lines = proposal.diff
-      .replace(/\r/g, "")
-      .split("\n");
+    // 5. Vérification des fichiers et récupération des SHA réels.
+    const existingFiles = new Map(
+      project.files.map(file => [file.path, file])
+    );
 
+    const seenPaths = new Set();
+    const validatedChanges = [];
+    let totalContent = 0;
+
+    for (const change of proposal.changes) {
+      if (
+        !change ||
+        typeof change.path !== "string" ||
+        typeof change.operation !== "string" ||
+        typeof change.reason !== "string" ||
+        typeof change.diff !== "string"
+      ) {
+        throw new Error("Un changement proposé contient des informations invalides.");
+      }
+
+      const path = change.path.trim();
+      const operation = change.operation;
+
+      if (
+        !path ||
+        path.startsWith("/") ||
+        path.includes("\\") ||
+        path.includes("\0") ||
+        path.split("/").some(part => part === ".." || part === "")
+      ) {
+        throw new Error("Chemin de fichier non autorisé : " + path);
+      }
+
+      if (seenPaths.has(path)) {
+        throw new Error("Le même fichier apparaît plusieurs fois : " + path);
+      }
+
+      seenPaths.add(path);
+
+      if (!["create", "update", "delete"].includes(operation)) {
+        throw new Error("Opération inconnue pour : " + path);
+      }
+
+      const existing = existingFiles.get(path);
+
+      if (operation === "create" && existing) {
+        throw new Error("Le fichier à créer existe déjà : " + path);
+      }
+
+      if ((operation === "update" || operation === "delete") && !existing) {
+        throw new Error("Le fichier à modifier ou supprimer est introuvable : " + path);
+      }
+
+      if (!change.diff.trim()) {
+        throw new Error("Patch manquant pour : " + path);
+      }
+
+      const validated = {
+        path,
+        operation,
+        reason: change.reason,
+        diff: change.diff
+      };
+
+      if (operation === "delete") {
+        validated.content = "";
+        validated.sha = existing.sha;
+      } else {
+        if (typeof change.content !== "string") {
+          throw new Error("Contenu final manquant pour : " + path);
+        }
+
+        if (change.content.length > 250000) {
+          throw new Error("Fichier trop volumineux : " + path);
+        }
+
+        totalContent += change.content.length;
+
+        if (totalContent > 1200000) {
+          throw new Error("La taille totale des fichiers dépasse la limite autorisée.");
+        }
+
+        validated.content = change.content;
+
+        if (operation === "update") {
+          validated.sha = existing.sha;
+        }
+      }
+
+      validatedChanges.push(validated);
+    }
+
+    // 6. Construire la proposition globale.
+    const safeProposal = {
+      summary: proposal.summary,
+      repository: project.repository,
+      branch: project.branch,
+      baseCommit: project.commit,
+      changes: validatedChanges
+    };
+
+    // Stockage temporaire dans la page, sans écriture GitHub.
+    resultBox._multiFileProposal = safeProposal;
+
+    // 7. Préparer l'affichage du plan et des patches.
+    const operationLabels = {
+      create: "➕ CRÉATION",
+      update: "✏️ MODIFICATION",
+      delete: "🗑️ SUPPRESSION"
+    };
+
+    let display = safeProposal.summary + "\n\n";
+    display += "DÉPÔT : " + project.repository + "\n";
+    display += "BRANCHE : " + project.branch + "\n";
+    display += "FICHIERS CONCERNÉS : " + validatedChanges.length + "\n\n";
+    display += "PLAN DE MODIFICATION\n";
+
+    validatedChanges.forEach((change, index) => {
+      display +=
+        "\n" + (index + 1) + ". " +
+        operationLabels[change.operation] +
+        "\n" + change.path +
+        "\n" + change.reason + "\n";
+    });
+
+    const fullDiff = validatedChanges
+      .map(change =>
+        "### " + change.operation.toUpperCase() + " : " + change.path +
+        "\n" + change.diff
+      )
+      .join("\n\n");
+
+    display += "\n\n```diff\n" + fullDiff + "\n```";
+
+    resultBox.textContent = display;
+
+    // 8. Afficher l'aperçu coloré.
+    const lines = fullDiff.replace(/\r/g, "").split("\n");
     let added = 0;
     let removed = 0;
 
-    if (!previewBox || !diffContent) return;
+    if (previewBox && diffContent) {
+      previewBox.style.display = "block";
+      diffContent.replaceChildren();
 
-    previewBox.style.display = "block";
-    diffContent.replaceChildren();
+      lines.forEach(lineText => {
+        const line = document.createElement("div");
+        line.textContent = lineText || " ";
+        line.style.padding = "2px 8px";
+        line.style.minHeight = "18px";
+        line.style.borderRadius = "3px";
 
-    lines.forEach(lineText => {
-      const lineElement = document.createElement("div");
+        if (lineText.startsWith("+") && !lineText.startsWith("+++")) {
+          added++;
+          line.style.color = "#86efac";
+          line.style.background = "rgba(34,197,94,0.16)";
+        } else if (lineText.startsWith("-") && !lineText.startsWith("---")) {
+          removed++;
+          line.style.color = "#fca5a5";
+          line.style.background = "rgba(239,68,68,0.16)";
+        } else if (
+          lineText.startsWith("@@") ||
+          lineText.startsWith("diff ") ||
+          lineText.startsWith("index ") ||
+          lineText.startsWith("---") ||
+          lineText.startsWith("+++")
+        ) {
+          line.style.color = "#93c5fd";
+          line.style.background = "rgba(59,130,246,0.10)";
+        } else {
+          line.style.color = "#cbd5e1";
+        }
 
-      lineElement.textContent = lineText || " ";
-      lineElement.style.padding = "2px 8px";
-      lineElement.style.minHeight = "18px";
-      lineElement.style.borderRadius = "3px";
-
-      if (
-        lineText.startsWith("+") &&
-        !lineText.startsWith("+++")
-      ) {
-        added++;
-        lineElement.style.color = "#86efac";
-        lineElement.style.background = "rgba(34,197,94,0.16)";
-      } else if (
-        lineText.startsWith("-") &&
-        !lineText.startsWith("---")
-      ) {
-        removed++;
-        lineElement.style.color = "#fca5a5";
-        lineElement.style.background = "rgba(239,68,68,0.16)";
-      } else if (
-        lineText.startsWith("@@") ||
-        lineText.startsWith("diff ") ||
-        lineText.startsWith("index ") ||
-        lineText.startsWith("---") ||
-        lineText.startsWith("+++")
-      ) {
-        lineElement.style.color = "#93c5fd";
-        lineElement.style.background = "rgba(59,130,246,0.10)";
-      } else {
-        lineElement.style.color = "#cbd5e1";
-      }
-
-      diffContent.appendChild(lineElement);
-    });
+        diffContent.appendChild(line);
+      });
+    }
 
     if (addedLabel) {
-      addedLabel.textContent =
-        "+ " + added + (added > 1 ? " ajouts" : " ajout");
+      addedLabel.textContent = "+ " + added + " ajouts";
     }
 
     if (removedLabel) {
-      removedLabel.textContent =
-        "− " + removed +
-        (removed > 1 ? " suppressions" : " suppression");
+      removedLabel.textContent = "− " + removed + " suppressions";
     }
 
     if (summaryLabel) {
       summaryLabel.textContent =
-        (added + removed) + " lignes concernées";
+        validatedChanges.length + " fichiers concernés";
     }
 
-  } catch (error) {
-    delete resultBox.dataset.updatedContent;
-    delete resultBox.dataset.filePath;
-    delete resultBox.dataset.fileSha;
-    delete resultBox.dataset.branch;
-    delete resultBox.dataset.repository;
+    if (toggleButton) toggleButton.textContent = "Masquer";
 
+  } catch (error) {
+    delete resultBox._multiFileProposal;
     resultBox.textContent = "❌ " + error.message;
 
     if (previewBox) previewBox.style.display = "none";
+
+    console.error("Préparation multi-fichiers :", error);
   }
 }
 
