@@ -333,6 +333,16 @@ body.authenticated #authScreen {
   style="width:100%;margin-top:10px;"
 >
   📋 Copier le patch
+  
+<button
+  type="button"
+  class="link-btn"
+  onclick="confirmGitHubModification()"
+  style="width:100%;margin-top:10px;background:#166534;"
+>
+  ✅ Valider cette modification
+</button>
+
 </button>
   <div id="githubModificationResult" style="
     display:none;
@@ -729,6 +739,41 @@ function toggleGitHubDiffPreview() {
   toggleButton.textContent = isHidden ? "Masquer" : "Afficher";
 }
 
+
+function confirmGitHubModification() {
+  const resultBox = document.getElementById("githubModificationResult");
+  const nameElement = document.getElementById("githubFileName");
+  const addedLabel = document.getElementById("githubDiffAdded");
+  const removedLabel = document.getElementById("githubDiffRemoved");
+
+  if (!resultBox || !resultBox.textContent.includes("```diff")) {
+    alert("Prépare d'abord une modification valide.");
+    return;
+  }
+
+  const fileName = nameElement?.textContent || "Fichier inconnu";
+  const added = addedLabel?.textContent || "Ajouts inconnus";
+  const removed = removedLabel?.textContent || "Suppressions inconnues";
+
+  const confirmed = confirm(
+    "CONFIRMATION DE LA MODIFICATION\n\n" +
+    "Fichier : " + fileName + "\n" +
+    added + "\n" +
+    removed + "\n\n" +
+    "Confirmer que tu acceptes ce patch ?"
+  );
+
+  if (!confirmed) {
+    alert("Validation annulée. Aucun changement effectué.");
+    return;
+  }
+
+  alert(
+    "Validation confirmée !\n\n" +
+    "Le patch est accepté, mais aucune écriture " +
+    "n'a encore été effectuée sur GitHub."
+  );
+}
 
 
 async function prepareGitHubModification() {
