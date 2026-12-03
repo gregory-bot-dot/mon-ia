@@ -664,16 +664,23 @@ Ne modifie aucun fichier.
 // PRÉPARER UNE MODIFICATION
 // ========================================
 
+
 async function prepareGitHubModification() {
   const promptInput = document.getElementById("githubModificationPrompt");
   const resultBox = document.getElementById("githubModificationResult");
   const contentElement = document.getElementById("githubFileContent");
   const nameElement = document.getElementById("githubFileName");
+  const previewBox = document.getElementById("githubDiffPreview");
+  const diffContent = document.getElementById("githubDiffContent");
 
   if (!promptInput || !resultBox || !contentElement || !nameElement) {
     alert("Espace de modification introuvable.");
     return;
   }
+
+  // Réinitialisation de l'ancien aperçu
+  if (previewBox) previewBox.style.display = "none";
+  if (diffContent) diffContent.replaceChildren();
 
   const request = promptInput.value.trim();
   const content = contentElement.textContent.trim();
@@ -737,14 +744,74 @@ Respecte impérativement ces règles :
       throw new Error(result.error || "Erreur de préparation.");
     }
 
-    resultBox.textContent =
+    const answer =
       result.choices?.[0]?.message?.content ||
       "L'IA n'a retourné aucune proposition.";
 
+    // On conserve la réponse complète de l'IA
+    resultBox.textContent = answer;
+
+    // Recherche du bloc diff
+    const match = answer.match(/```diff\s*([\s\S]*?)```/i);
+
+    if (!previewBox || !diffContent) {
+      return;
+    }
+
+    if (!match || !match[1].trim()) {
+      previewBox.style.display = "block";
+      diffContent.textContent =
+        "Aucun bloc diff détecté dans la réponse de l'IA.";
+      return;
+    }
+
+    // Affichage du diff ligne par ligne
+    const lines = match[1].replace(/\r/g, "").split("\n");
+
+    diffContent.replaceChildren();
+
+    lines.forEach(lineText => {
+      const lineElement = document.createElement("div");
+
+      lineElement.textContent = lineText || " ";
+      lineElement.style.padding = "2px 8px";
+      lineElement.style.minHeight = "18px";
+      lineElement.style.borderRadius = "3px";
+
+      if (lineText.startsWith("+") && !lineText.startsWith("+++")) {
+        lineElement.style.color = "#86efac";
+        lineElement.style.background = "rgba(34,197,94,0.16)";
+      } else if (
+        lineText.startsWith("-") &&
+        !lineText.startsWith("---")
+      ) {
+        lineElement.style.color = "#fca5a5";
+        lineElement.style.background = "rgba(239,68,68,0.16)";
+      } else if (
+        lineText.startsWith("@@") ||
+        lineText.startsWith("diff ") ||
+        lineText.startsWith("index ") ||
+        lineText.startsWith("---") ||
+        lineText.startsWith("+++")
+      ) {
+        lineElement.style.color = "#93c5fd";
+        lineElement.style.background = "rgba(59,130,246,0.10)";
+      } else {
+        lineElement.style.color = "#cbd5e1";
+      }
+
+      diffContent.appendChild(lineElement);
+    });
+
+    previewBox.style.display = "block";
+
   } catch (error) {
     resultBox.textContent = "❌ " + error.message;
+
+    if (previewBox) previewBox.style.display = "none";
   }
 }
+
 
 
 // ========================================
