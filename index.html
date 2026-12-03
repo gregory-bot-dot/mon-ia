@@ -260,7 +260,14 @@ body.authenticated #authScreen {
   <div id="githubRepositories">
     <p>Chargement des dépôts GitHub...</p>
   </div>
-
+<button
+  type="button"
+  class="link-btn"
+  onclick="testGitHubProjectTree()"
+  style="width:100%;margin:10px 0;border-color:#36dba0;color:#36dba0;"
+>
+  🧪 Tester l'arborescence complète
+</button>
   <div id="githubExplorer" style="display:none;">
     <h3 id="githubCurrentPath">Fichiers du dépôt</h3>
     <div id="githubFiles"></div>
