@@ -621,6 +621,7 @@ async function loadGitHubDirectory(path) {
   }
 }
 
+
 async function readGitHubFile(path) {
   const viewer = document.getElementById("githubFileViewer");
   const content = document.getElementById("githubFileContent");
@@ -629,6 +630,9 @@ async function readGitHubFile(path) {
   viewer.style.display = "block";
   name.textContent = "📄 " + path;
   content.textContent = "Lecture du fichier...";
+
+  // Réinitialisation du SHA précédent
+  content.dataset.sha = "";
 
   try {
     const url = PROXY_URL +
@@ -646,6 +650,14 @@ async function readGitHubFile(path) {
       throw new Error(result.error || "Erreur de lecture");
     }
 
+    if (!result.sha) {
+      throw new Error("SHA du fichier absent de la réponse GitHub.");
+    }
+
+    // Conservation du SHA du fichier chargé
+    content.dataset.sha = result.sha;
+
+    // Affichage du contenu
     content.textContent = result.content;
 
     viewer.scrollIntoView({
@@ -654,9 +666,11 @@ async function readGitHubFile(path) {
     });
 
   } catch (error) {
+    content.dataset.sha = "";
     content.textContent = "Erreur : " + error.message;
   }
 }
+
 function closeGitHubFile() {
   document.getElementById("githubFileViewer").style.display = "none";
   document.getElementById("githubExplorer").scrollIntoView({
