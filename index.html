@@ -717,6 +717,19 @@ Ne modifie aucun fichier.
 // ========================================
 
 
+function toggleGitHubDiffPreview() {
+  const diffContent = document.getElementById("githubDiffContent");
+  const toggleButton = document.getElementById("githubDiffToggle");
+
+  if (!diffContent || !toggleButton) return;
+
+  const isHidden = diffContent.style.display === "none";
+
+  diffContent.style.display = isHidden ? "block" : "none";
+  toggleButton.textContent = isHidden ? "Masquer" : "Afficher";
+}
+
+
 async function prepareGitHubModification() {
   const promptInput = document.getElementById("githubModificationPrompt");
   const resultBox = document.getElementById("githubModificationResult");
