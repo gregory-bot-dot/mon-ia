@@ -1310,6 +1310,38 @@ async function testGitHubFiles() {
     alert("Erreur : " + error.message);
   }
 }
+async function testGitHubProjectTree() {
+  try {
+    const response = await fetch(
+      PROXY_URL + "/github/project-tree?repo=" +
+      encodeURIComponent("gregory-bot-dot/Family-Hub"),
+      {
+        method: "GET",
+        headers: await getAuthHeaders()
+      }
+    );
+
+    const result = await response.json();
+
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur de lecture");
+    }
+
+    alert(
+      "Arborescence récupérée !\n\n" +
+      "Dépôt : " + result.repository +
+      "\nFichiers : " + result.total +
+      "\nBranche : " + result.branch +
+      "\n\n" +
+      result.files.slice(0, 15)
+        .map(file => file.path)
+        .join("\n")
+    );
+
+  } catch (error) {
+    alert("Erreur : " + error.message);
+  }
+}
 async function testGitHubReadFile() {
   try {
     const response = await fetch(
