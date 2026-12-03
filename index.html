@@ -268,6 +268,16 @@ body.authenticated #authScreen {
 >
   🧪 Tester l'arborescence complète
 </button>
+
+<button
+  type="button"
+  class="link-btn"
+  onclick="testGitHubProjectFiles()"
+  style="width:100%;margin:10px 0;border-color:#36dba0;color:#36dba0;"
+>
+  📚 Tester la lecture du projet
+</button>
+
   <div id="githubExplorer" style="display:none;">
     <h3 id="githubCurrentPath">Fichiers du dépôt</h3>
     <div id="githubFiles"></div>
@@ -678,6 +688,109 @@ async function readGitHubFile(path) {
   } catch (error) {
     content.dataset.sha = "";
     content.textContent = "Erreur : " + error.message;
+  }
+}
+
+async function readGitHubProjectFiles() {
+  if (!githubCurrentRepo) {
+    throw new Error("Sélectionne d'abord un dépôt GitHub.");
+  }
+
+  const treeResponse = await fetch(
+    PROXY_URL + "/github/project-tree?repo=" +
+    encodeURIComponent(githubCurrentRepo),
+    {
+      method: "GET",
+      headers: await getAuthHeaders()
+    }
+  );
+
+  const tree = await treeResponse.json();
+
+  if (!treeResponse.ok) {
+    throw new Error(tree.error || "Impossible de lire le projet.");
+  }
+
+  const allowedExtensions = [
+    ".html", ".js", ".css", ".json", ".md",
+    ".txt", ".svg", ".xml", ".yml", ".yaml",
+    ".toml", ".webmanifest"
+  ];
+
+  const projectFiles = tree.files.filter(file => {
+    const path = file.path.toLowerCase();
+
+    return allowedExtensions.some(ext => path.endsWith(ext));
+  }).slice(0, 30);
+
+  const loadedFiles = [];
+  let totalChars = 0;
+  const MAX_FILE_CHARS = 250000;
+  const MAX_TOTAL_CHARS = 1200000;
+
+  for (const file of projectFiles) {
+    if (file.size > MAX_FILE_CHARS) continue;
+    if (totalChars >= MAX_TOTAL_CHARS) break;
+
+    try {
+      const response = await fetch(
+        PROXY_URL + "/github/file?repo=" +
+        encodeURIComponent(githubCurrentRepo) +
+        "&path=" + encodeURIComponent(file.path),
+        {
+          method: "GET",
+          headers: await getAuthHeaders()
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || typeof result.content !== "string") {
+        continue;
+      }
+
+      if (totalChars + result.content.length > MAX_TOTAL_CHARS) {
+        continue;
+      }
+
+      loadedFiles.push({
+        path: result.path,
+        sha: result.sha,
+        content: result.content
+      });
+
+      totalChars += result.content.length;
+
+    } catch (error) {
+      console.warn("Fichier ignoré :", file.path, error);
+    }
+  }
+
+  return {
+    repository: tree.repository,
+    branch: tree.branch,
+    commit: tree.commit,
+    total: loadedFiles.length,
+    files: loadedFiles
+  };
+}
+
+async function testGitHubProjectFiles() {
+  try {
+    const project = await readGitHubProjectFiles();
+
+    console.log("Projet chargé :", project);
+
+    alert(
+      "Lecture du projet réussie !\n\n" +
+      "Dépôt : " + project.repository + "\n" +
+      "Fichiers lus : " + project.total + "\n" +
+      "Branche : " + project.branch + "\n\n" +
+      project.files.map(file => file.path).join("\n")
+    );
+
+  } catch (error) {
+    alert("Erreur : " + error.message);
   }
 }
 
