@@ -1298,8 +1298,44 @@ operation doit être exactement create, update ou delete.
 Ne fournis aucun contenu de fichier à cette étape.
 `;
 
-    const analysisAnswer = await askAI(analysisPrompt);
-    const plan = extractJson(analysisAnswer);
+    let plan;
+
+try {
+  const analysisAnswer = await askAI(analysisPrompt);
+  plan = extractJson(analysisAnswer);
+
+} catch (firstError) {
+  resultBox.textContent =
+    "⚠️ Première réponse invalide. Nouvelle tentative avec un format simplifié...";
+
+  const retryPrompt = analysisPrompt + `
+
+RAPPEL IMPORTANT :
+Ta réponse précédente n'était pas exploitable.
+Recommence l'analyse et retourne UNIQUEMENT un objet JSON valide.
+Aucun Markdown, aucune explication avant ou après.
+Le résumé doit faire 200 caractères maximum.
+Limite-toi aux fichiers strictement nécessaires (maximum 5).
+Chaque raison doit faire 150 caractères maximum.
+Respecte exactement cette structure :
+
+{
+  "summary": "Résumé court",
+  "changes": [
+    {
+      "path": "index.html",
+      "operation": "update",
+      "reason": "Raison courte"
+    }
+  ]
+}
+
+N'interromps jamais le JSON avant sa fermeture.
+`;
+
+  const retryAnswer = await askAI(retryPrompt);
+  plan = extractJson(retryAnswer);
+}
 
     if (
       !plan ||
