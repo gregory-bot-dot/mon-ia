@@ -1353,7 +1353,7 @@ N'interromps jamais le JSON avant sa fermeture.
     const retryAnswer = await askAI(retryPrompt);
 
     plan = extractJson(retryAnswer);
-
+}
     if (
       !plan ||
       typeof plan.summary !== "string" ||
