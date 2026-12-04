@@ -1468,6 +1468,196 @@ CONSIGNES :
         throw new Error("La taille totale des fichiers dépasse la limite autorisée.");
       }
 
+      
+      const originalContent = change.existing?.content || "";
+      let content = "";
+
+      // MODIFICATION : appliquer uniquement des changements ciblés.
+      if (change.operation === "update") {
+        const patchPrompt = `
+Tu es un ingénieur logiciel senior.
+
+DÉPÔT : ${project.repository}
+DEMANDE :
+${request}
+
+FICHIER À MODIFIER :
+${change.path}
+
+RAISON :
+${change.reason}
+
+CONTENU ORIGINAL COMPLET :
+${originalContent}
+
+AUTRES FICHIERS DU PROJET :
+${JSON.stringify(projectContext.map(file => ({
+  path: file.path,
+  excerpt: file.content.slice(0, 1500)
+})))}
+
+MISSION :
+Ne réécris JAMAIS le fichier complet.
+Propose uniquement les petites modifications nécessaires.
+
+Retourne exclusivement un JSON valide sous cette forme :
+{
+  "edits": [
+    {
+      "find": "extrait exact et unique du fichier original",
+      "replace": "cet extrait avec la modification souhaitée"
+    }
+  ]
+}
+
+RÈGLES IMPÉRATIVES :
+- Chaque find doit correspondre exactement à un seul passage original.
+- Utilise des extraits suffisamment précis pour être uniques.
+- Ne modifie que ce qui est nécessaire à la demande.
+- Conserve intégralement les fonctionnalités sans rapport avec la demande.
+- Ne supprime aucun code non concerné.
+- Ne raccourcis jamais le fichier.
+- Plusieurs modifications sont possibles, maximum 20.
+- N'utilise jamais de points de suspension pour remplacer du code.
+- Le JSON doit être valide, avec les caractères spéciaux correctement échappés.
+- Ne donne aucune explication ni aucun bloc Markdown.
+`;
+
+        const patchAnswer = await askAI(patchPrompt);
+        const patch = extractJson(patchAnswer);
+
+        if (
+          !patch ||
+          !Array.isArray(patch.edits) ||
+          patch.edits.length === 0 ||
+          patch.edits.length > 20
+        ) {
+          throw new Error(
+            "L'IA n'a pas fourni un patch valide pour " + change.path
+          );
+        }
+
+        content = originalContent;
+
+        let totalPatchSize = 0;
+
+        for (const edit of patch.edits) {
+          if (
+            typeof edit.find !== "string" ||
+            !edit.find ||
+            typeof edit.replace !== "string"
+          ) {
+            throw new Error("Modification invalide dans " + change.path);
+          }
+
+          totalPatchSize += edit.find.length + edit.replace.length;
+
+          if (totalPatchSize > 35000) {
+            throw new Error("Patch trop volumineux : " + change.path);
+          }
+
+          const occurrences = content.split(edit.find).length - 1;
+
+          if (occurrences !== 1) {
+            throw new Error(
+              "Point de modification introuvable ou non unique dans " +
+              change.path +
+              ". Aucun changement appliqué."
+            );
+          }
+
+          content = content.replace(edit.find, edit.replace);
+        }
+
+        if (!content.trim()) {
+          throw new Error("Le fichier modifié est vide : " + change.path);
+        }
+
+        if (content.length < originalContent.length * 0.75) {
+          throw new Error(
+            "Sécurité : la modification supprimerait trop de contenu dans " +
+            change.path +
+            ". Préparation annulée."
+          );
+        }
+
+        if (
+          originalContent.includes("<!DOCTYPE html>") &&
+          !content.includes("<!DOCTYPE html>")
+        ) {
+          throw new Error("Sécurité : déclaration HTML supprimée.");
+        }
+
+        if (
+          originalContent.includes("</html>") &&
+          !content.includes("</html>")
+        ) {
+          throw new Error("Sécurité : fermeture HTML supprimée.");
+        }
+
+      } else {
+        // CRÉATION : générer le contenu complet du nouveau fichier.
+        const generationPrompt = `
+Tu es un ingénieur logiciel senior.
+
+DÉPÔT : ${project.repository}
+DEMANDE :
+${request}
+
+FICHIER À CRÉER :
+${change.path}
+
+RAISON :
+${change.reason}
+
+AUTRES FICHIERS DU PROJET :
+${JSON.stringify(projectContext.map(file => ({
+  path: file.path,
+  excerpt: file.content.slice(0, 2500)
+})))}
+
+Crée le fichier complet en respectant l'architecture existante.
+Retourne uniquement son contenu brut.
+Aucune explication, aucun bloc Markdown.
+`;
+
+        content = await askAI(generationPrompt);
+
+        const fenced = content.match(
+          /^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n```$/
+        );
+
+        if (fenced) {
+          content = fenced[1];
+        }
+      }
+
+      if (!content.trim()) {
+        throw new Error("Contenu vide généré pour : " + change.path);
+      }
+
+      if (content.length > 250000) {
+        throw new Error("Fichier trop volumineux : " + change.path);
+      }
+
+      if (change.path.toLowerCase().endsWith(".json")) {
+        try {
+          JSON.parse(content);
+        } catch (_) {
+          throw new Error(
+            "Le fichier JSON généré est invalide : " + change.path
+          );
+        }
+      }
+
+      totalContent += content.length;
+
+      if (totalContent > 1200000) {
+        throw new Error(
+          "La taille totale des fichiers dépasse la limite autorisée."
+        );
+      }
+
       validatedChanges.push({
         path: change.path,
         operation: change.operation,
@@ -1476,7 +1666,7 @@ CONSIGNES :
         sha: change.operation === "update" ? change.existing.sha : null,
         diff: makeDiff(change.path, originalContent, content)
       });
-    }
+
 
     // ÉTAPE 4 : PROPOSITION GLOBALE
     const safeProposal = {
