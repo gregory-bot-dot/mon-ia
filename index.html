@@ -1,4 +1,5 @@
 
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
@@ -1389,84 +1390,6 @@ Ne fournis aucun contenu de fichier à cette étape.
         continue;
       }
 
-      const originalContent = change.existing?.content || "";
-
-      const generationPrompt = `
-Tu es un ingénieur logiciel senior.
-
-DÉPÔT : ${project.repository}
-DEMANDE INITIALE :
-${request}
-
-FICHIER À ${change.operation === "create" ? "CRÉER" : "MODIFIER"} :
-${change.path}
-
-RAISON :
-${change.reason}
-
-${change.operation === "update"
-  ? "CONTENU COMPLET ACTUEL DU FICHIER :\n" + originalContent
-  : "Ce fichier n'existe pas encore. Crée-le en respectant l'architecture du projet."}
-
-AUTRES FICHIERS DU PROJET :
-${JSON.stringify(projectContext.map(file => ({
-  path: file.path,
-  excerpt: file.content.slice(0, 2500)
-})))}
-
-CONSIGNES :
-- Retourne le contenu COMPLET et final de ce fichier.
-- Pour une modification, conserve tout ce qui doit continuer à fonctionner.
-- Respecte les conventions et le design existants.
-- Assure la compatibilité avec les autres fichiers du projet.
-- Ne fournis aucune explication.
-- N'utilise pas de bloc Markdown.
-- Ne raccourcis jamais le fichier avec des commentaires du type "code inchangé".
-- Ne remplace pas le contenu par un simple extrait.
-- Retourne uniquement le contenu brut du fichier.
-`;
-
-      let content = await askAI(generationPrompt);
-
-      // Retirer un éventuel bloc Markdown ajouté par le modèle.
-      const fenced = content.match(/^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n```$/);
-
-      if (fenced) {
-        content = fenced[1];
-      }
-
-      if (!content.trim()) {
-        throw new Error("Contenu vide généré pour : " + change.path);
-      }
-
-      if (
-        content.includes("Voici le contenu") ||
-        content.includes("Voici le fichier")
-      ) {
-        throw new Error(
-          "L'IA a ajouté du texte autour du code de " + change.path +
-          ". Relance la préparation."
-        );
-      }
-
-      if (content.length > 250000) {
-        throw new Error("Fichier trop volumineux : " + change.path);
-      }
-
-      // Vérification supplémentaire pour les fichiers JSON.
-      if (change.path.toLowerCase().endsWith(".json")) {
-        try {
-          JSON.parse(content);
-        } catch (_) {
-          throw new Error("Le fichier JSON généré est invalide : " + change.path);
-        }
-      }
-
-      totalContent += content.length;
-
-      if (totalContent > 1200000) {
-        throw new Error("La taille totale des fichiers dépasse la limite autorisée.");
-      }
 
       
       const originalContent = change.existing?.content || "";
