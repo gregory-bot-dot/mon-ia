@@ -877,82 +877,85 @@ function toggleGitHubDiffPreview() {
 }
 
 
+
 async function confirmGitHubModification() {
   const resultBox = document.getElementById("githubModificationResult");
-  const nameElement = document.getElementById("githubFileName");
-  const contentElement = document.getElementById("githubFileContent");
   const addedLabel = document.getElementById("githubDiffAdded");
   const removedLabel = document.getElementById("githubDiffRemoved");
 
-  if (!resultBox || !resultBox.textContent.includes("```diff")) {
-    alert("Prépare d'abord une modification valide.");
+  if (!resultBox) {
+    alert("Zone de modification introuvable.");
     return;
   }
 
   if (resultBox.dataset.saving === "true") {
-    alert("Une modification est déjà en cours.");
+    alert("Un enregistrement est déjà en cours.");
     return;
   }
 
   if (resultBox.dataset.writeSuccess === "true") {
-    alert("Cette modification a déjà été enregistrée.");
+    alert("Cette proposition a déjà été enregistrée.");
     return;
   }
 
-  const updatedContent = resultBox.dataset.updatedContent;
-  const path = resultBox.dataset.filePath;
-  const sha = resultBox.dataset.fileSha;
-  const branch = resultBox.dataset.branch;
-  const repository = resultBox.dataset.repository;
+  const proposal = resultBox._multiFileProposal;
 
   if (
-    typeof updatedContent !== "string" ||
-    !path ||
-    !sha ||
-    !branch ||
-    !repository
+    !proposal ||
+    !proposal.repository ||
+    !proposal.branch ||
+    !proposal.baseCommit ||
+    !Array.isArray(proposal.changes) ||
+    proposal.changes.length === 0
   ) {
-    alert("Proposition incomplète. Recharge le fichier et prépare une nouvelle modification.");
+    alert("Aucune proposition multi-fichiers valide. Prépare d'abord une modification.");
     return;
   }
 
-  if (!contentElement || contentElement.dataset.path !== path) {
-    alert("Le fichier affiché ne correspond plus à la proposition.");
+  if (githubCurrentRepo !== proposal.repository) {
+    alert("Le dépôt sélectionné a changé. Prépare à nouveau la modification.");
     return;
   }
 
-  if (
-    contentElement.dataset.sha !== sha ||
-    contentElement.dataset.branch !== branch ||
-    contentElement.dataset.repository !== repository ||
-    githubCurrentRepo !== repository
-  ) {
-    alert("Le fichier ou le dépôt a changé. Recharge le fichier avant de continuer.");
+  if (proposal.changes.length > 30) {
+    alert("La proposition dépasse la limite de 30 fichiers.");
     return;
   }
 
-  if (updatedContent.length > 900000) {
-    alert("Le fichier est trop volumineux pour être envoyé.");
-    return;
-  }
+  const repository = proposal.repository;
+  const branch = proposal.branch;
 
-  const fileName = nameElement?.textContent || path;
-  const added = addedLabel?.textContent || "Ajouts inconnus";
-  const removed = removedLabel?.textContent || "Suppressions inconnues";
+  const fileList = proposal.changes.map((change, index) => {
+    const labels = {
+      create: "➕ Créer",
+      update: "✏️ Modifier",
+      delete: "🗑️ Supprimer"
+    };
+
+    return (
+      (index + 1) + ". " +
+      (labels[change.operation] || change.operation) +
+      " : " + change.path
+    );
+  }).join("\n");
+
+  const added = addedLabel?.textContent || "";
+  const removed = removedLabel?.textContent || "";
 
   const confirmed = confirm(
-    "⚠️ MODIFICATION RÉELLE SUR GITHUB\n\n" +
+    "⚠️ VALIDATION GLOBALE GITHUB\n\n" +
     "Dépôt : " + repository + "\n" +
-    "Fichier : " + fileName + "\n" +
-    "Branche : " + branch + "\n\n" +
+    "Branche : " + branch + "\n" +
+    "Fichiers concernés : " + proposal.changes.length + "\n\n" +
+    fileList + "\n\n" +
     added + "\n" +
     removed + "\n\n" +
-    "Le fichier complet sera enregistré sur GitHub.\n\n" +
-    "Confirmer définitivement cette modification ?"
+    "Tous ces changements seront enregistrés dans UN SEUL commit GitHub.\n\n" +
+    "Confirmer définitivement ?"
   );
 
   if (!confirmed) {
-    alert("Modification annulée. Aucun changement effectué.");
+    alert("Modification annulée. Aucun changement envoyé.");
     return;
   }
 
@@ -960,78 +963,90 @@ async function confirmGitHubModification() {
 
   try {
     resultBox.textContent =
-      "⏳ Enregistrement de la modification sur GitHub...\n\n" +
-      resultBox.textContent;
+      "⏳ Envoi de tous les changements sur GitHub...\n\n" +
+      "Un commit unique est en préparation.";
+
+    const changes = proposal.changes.map(change => ({
+      path: change.path,
+      operation: change.operation,
+      content: change.content,
+      sha: change.sha || undefined
+    }));
 
     const url = PROXY_URL +
-      "/github/write?repo=" +
+      "/github/commit?repo=" +
       encodeURIComponent(repository);
 
     const response = await fetch(url, {
       method: "POST",
       headers: await getAuthHeaders(),
       body: JSON.stringify({
-        path: path,
-        sha: sha,
-        content: updatedContent,
         confirmed: true,
-        branch: branch
+        branch: branch,
+        baseCommit: proposal.baseCommit,
+        changes: changes
       })
     });
 
-    const result = await response.json();
+    const raw = await response.text();
+    let result;
+
+    try {
+      result = JSON.parse(raw);
+    } catch (_) {
+      throw new Error(
+        "Réponse GitHub illisible : " + raw.slice(0, 500)
+      );
+    }
 
     if (!response.ok || result.success !== true) {
       if (response.status === 409) {
         throw new Error(
-          "Le fichier a changé sur GitHub. Recharge-le et prépare à nouveau ta modification."
+          "Le projet a changé sur GitHub depuis l'analyse. " +
+          "Aucun commit n'a été appliqué. Relance la préparation."
         );
       }
 
       throw new Error(
-        result.error || "Écriture GitHub impossible."
+        result.error || "Impossible d'enregistrer les changements."
       );
     }
 
-    if (!result.sha) {
-      throw new Error(
-        "GitHub a répondu sans retourner le nouveau SHA. Vérifie le fichier avant toute nouvelle tentative."
-      );
-    }
+    const filesChanged = result.filesChanged || proposal.changes.length;
 
-    // Mise à jour du fichier affiché et de son SHA.
-    contentElement.textContent = updatedContent;
-    contentElement.dataset.sha = result.sha;
-
-    // Empêche de réutiliser cette proposition.
-    delete resultBox.dataset.updatedContent;
     resultBox.dataset.writeSuccess = "true";
+    delete resultBox._multiFileProposal;
 
     resultBox.textContent =
-      "✅ Modification enregistrée sur GitHub !\n" +
-      "Fichier : " + path + "\n" +
-      "Branche : " + branch + "\n\n" +
-      resultBox.textContent;
+      "✅ MODIFICATION ENREGISTRÉE SUR GITHUB !\n\n" +
+      "Dépôt : " + repository + "\n" +
+      "Branche : " + branch + "\n" +
+      "Fichiers modifiés : " + filesChanged + "\n\n" +
+      "Commit : " + (result.commit || "Créé") + "\n\n" +
+      (result.commitUrl ? "Lien du commit :\n" + result.commitUrl + "\n\n" : "") +
+      "Tous les changements ont été enregistrés ensemble.";
 
     alert(
-      "✅ Modification enregistrée sur GitHub !\n\n" +
-      "Fichier : " + path +
-      (result.commit ? "\nCommit : " + result.commit : "")
+      "✅ Enregistrement terminé !\n\n" +
+      filesChanged + " fichier(s) traité(s).\n" +
+      "Un seul commit a été créé sur GitHub."
     );
 
   } catch (error) {
-    alert("❌ " + error.message);
-
-    // En cas d'incertitude sur le résultat,
-    // recharger le fichier depuis GitHub avant de réessayer.
     resultBox.textContent =
       "❌ " + error.message + "\n\n" +
-      resultBox.textContent;
+      "La proposition reste disponible si tu souhaites vérifier ou réessayer.";
+
+    alert("❌ " + error.message);
+
+    console.error("Commit multi-fichiers :", error);
 
   } finally {
     resultBox.dataset.saving = "false";
   }
 }
+
+
 
 
 async function prepareGitHubModification() {
@@ -1052,8 +1067,8 @@ async function prepareGitHubModification() {
   const request = promptInput.value.trim();
 
   if (!request) {
-    resultBox.style.display = "block";
     resultBox.textContent = "Décris la modification souhaitée.";
+    resultBox.style.display = "block";
     return;
   }
 
@@ -1062,7 +1077,6 @@ async function prepareGitHubModification() {
     return;
   }
 
-  // Effacer toute ancienne proposition.
   delete resultBox._multiFileProposal;
   delete resultBox.dataset.writeSuccess;
 
@@ -1071,122 +1085,33 @@ async function prepareGitHubModification() {
   if (addedLabel) addedLabel.textContent = "+ 0 ajout";
   if (removedLabel) removedLabel.textContent = "− 0 suppression";
   if (summaryLabel) summaryLabel.textContent = "Analyse en attente";
-  if (toggleButton) toggleButton.textContent = "Masquer";
 
   resultBox.style.display = "block";
-  resultBox.textContent = "📚 Lecture de l'ensemble du projet...";
 
-  try {
-    // 1. Lecture complète du projet depuis GitHub.
-    const project = await readGitHubProjectFiles();
+  function extractJson(answer) {
+    let value = answer.trim();
+    value = value.replace(/^```(?:json)?\s*/i, "");
+    value = value.replace(/\s*```$/, "");
 
-    if (!project.files || !project.files.length) {
-      throw new Error("Aucun fichier exploitable trouvé dans le projet.");
+    try {
+      return JSON.parse(value);
+    } catch (_) {
+      const first = value.indexOf("{");
+      const last = value.lastIndexOf("}");
+
+      if (first === -1 || last <= first) {
+        throw new Error("Aucun JSON exploitable dans la réponse de l'IA : " + value.slice(0, 700));
+      }
+
+      try {
+        return JSON.parse(value.slice(first, last + 1));
+      } catch (_) {
+        throw new Error("Réponse d'analyse incomplète ou JSON invalide : " + value.slice(0, 700));
+      }
     }
+  }
 
-    if (!project.commit || !project.branch) {
-      throw new Error("Informations de branche ou de commit manquantes.");
-    }
-
-    // Limite de contexte pour éviter une requête trop volumineuse.
-    const projectText = JSON.stringify(project.files);
-
-    if (projectText.length > 300000) {
-      throw new Error(
-        "Le projet dépasse actuellement la limite de contexte de préparation (300 000 caractères). " +
-        "Aucun changement n'a été effectué."
-      );
-    }
-
-    resultBox.textContent =
-      "🧠 Analyse du projet et préparation des fichiers...";
-
-    // 2. Construire le contexte transmis à l'IA.
-    const prompt = `
-Tu es un ingénieur logiciel senior chargé de modifier un projet existant.
-
-DÉPÔT : ${project.repository}
-BRANCHE : ${project.branch}
-COMMIT DE BASE : ${project.commit}
-
-DEMANDE DE L'UTILISATEUR :
-${request}
-
-FICHIERS ACTUELS DU PROJET :
-Le tableau JSON suivant contient les chemins, SHA et contenus complets des fichiers accessibles.
-${projectText}
-
-MISSION :
-Analyse le projet dans son ensemble.
-Comprends les liens entre les fichiers, les dépendances, les fonctions existantes et l'organisation du code.
-Identifie tous les fichiers nécessaires pour réaliser correctement la demande.
-
-Tu peux :
-- créer un fichier ;
-- modifier un fichier existant ;
-- supprimer un fichier uniquement si cela est explicitement nécessaire.
-
-RÈGLES ABSOLUES :
-- Ne modifie que les fichiers réellement nécessaires.
-- Préserve les fonctionnalités existantes.
-- Respecte l'architecture et les conventions du projet.
-- Vérifie les dépendances entre HTML, CSS, JavaScript et autres fichiers.
-- Ne crée pas de doublons de fonctions ou de styles.
-- Ne remplace jamais un fichier complet par un extrait.
-- Pour chaque création ou modification, fournis le contenu intégral du fichier final.
-- Pour chaque suppression, ne fournis aucun contenu.
-- Ne prétends jamais avoir enregistré les changements.
-- Ne propose pas de modification si la demande ne nécessite aucun changement.
-- Ne crée pas de fichier pour simplement contourner une difficulté.
-- N'invente pas de fichiers ou de fonctions prétendument présents dans le projet.
-- Les chemins doivent être relatifs à la racine du dépôt.
-
-FORMAT DE RÉPONSE :
-Retourne exclusivement un JSON valide, sans texte avant ou après.
-
-Structure obligatoire :
-
-{
-  "summary": "Résumé général de la modification",
-  "changes": [
-    {
-      "path": "chemin/du/fichier",
-      "operation": "update",
-      "reason": "Pourquoi ce fichier doit être modifié",
-      "content": "Contenu intégral final du fichier",
-      "diff": "Patch unifié exact de ce fichier"
-    },
-    {
-      "path": "nouveau/fichier.js",
-      "operation": "create",
-      "reason": "Pourquoi ce fichier doit être créé",
-      "content": "Contenu intégral du nouveau fichier",
-      "diff": "Patch unifié de création"
-    },
-    {
-      "path": "ancien/fichier.js",
-      "operation": "delete",
-      "reason": "Pourquoi ce fichier doit être supprimé",
-      "content": "",
-      "diff": "Patch unifié de suppression"
-    }
-  ]
-}
-
-CONSIGNES :
-- operation doit être exactement "create", "update" ou "delete".
-- Chaque chemin doit apparaître une seule fois.
-- Pour update, le fichier doit déjà exister.
-- Pour create, le fichier ne doit pas déjà exister.
-- Pour delete, le fichier doit déjà exister.
-- Le champ content doit contenir le fichier complet pour create et update.
-- Le champ diff doit correspondre exactement au changement proposé.
-- Ne retourne aucun SHA : ils seront vérifiés depuis GitHub.
-- Maximum 30 fichiers.
-- Si aucun changement n'est nécessaire, retourne changes: [].
-`;
-
-    // 3. Appel à l'IA.
+  async function askAI(prompt) {
     const response = await fetch(PROXY_URL, {
       method: "POST",
       headers: await getAuthHeaders(),
@@ -1197,90 +1122,220 @@ CONSIGNES :
       })
     });
 
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.error || "Erreur pendant l'analyse IA.");
-    }
-
-    const answer =
-      result.choices?.[0]?.message?.content || "";
-
-    if (!answer.trim()) {
-      throw new Error("L'IA n'a retourné aucune proposition.");
-    }
-
-    // 4. Extraire le JSON.
-    const match = answer.match(
-      /```(?:json)?\s*([\s\S]*?)```/i
-    );
-
-    const jsonText = match ? match[1].trim() : answer.trim();
-
-    let proposal;
+    const raw = await response.text();
+    let result;
 
     try {
-      proposal = JSON.parse(jsonText);
-    } catch {
-      throw new Error(
-        "La réponse de l'IA n'est pas un JSON valide. Aucun changement préparé."
-      );
+      result = JSON.parse(raw);
+    } catch (_) {
+      throw new Error("Réponse du serveur IA illisible : " + raw.slice(0, 500));
     }
 
-    if (
-      !proposal ||
-      typeof proposal.summary !== "string" ||
-      !Array.isArray(proposal.changes)
+    if (!response.ok) {
+      throw new Error(result.error || "Erreur pendant la demande à l'IA.");
+    }
+
+    const answer = result.choices?.[0]?.message?.content;
+
+    if (typeof answer !== "string" || !answer.trim()) {
+      throw new Error("L'IA n'a retourné aucun contenu.");
+    }
+
+    return answer.trim();
+  }
+
+  function makeDiff(path, oldContent, newContent) {
+    const oldLines = oldContent ? oldContent.replace(/\r/g, "").split("\n") : [];
+    const newLines = newContent ? newContent.replace(/\r/g, "").split("\n") : [];
+
+    let prefix = 0;
+
+    while (
+      prefix < oldLines.length &&
+      prefix < newLines.length &&
+      oldLines[prefix] === newLines[prefix]
     ) {
-      throw new Error("La proposition de l'IA est incomplète.");
+      prefix++;
     }
 
-    if (proposal.changes.length === 0) {
-      resultBox.textContent =
-        "ℹ️ Aucun changement nécessaire.\n\n" +
-        (proposal.summary || "L'IA n'a identifié aucun fichier à modifier.");
-      return;
+    let suffix = 0;
+
+    while (
+      suffix < oldLines.length - prefix &&
+      suffix < newLines.length - prefix &&
+      oldLines[oldLines.length - 1 - suffix] ===
+        newLines[newLines.length - 1 - suffix]
+    ) {
+      suffix++;
     }
 
-    if (proposal.changes.length > 30) {
-      throw new Error("La proposition dépasse la limite de 30 fichiers.");
+    const oldMiddle = oldLines.slice(prefix, oldLines.length - suffix);
+    const newMiddle = newLines.slice(prefix, newLines.length - suffix);
+
+    let lines = [
+      "--- a/" + path,
+      "+++ b/" + path,
+      "@@ -" + (prefix + 1) + "," + oldMiddle.length +
+        " +" + (prefix + 1) + "," + newMiddle.length + " @@"
+    ];
+
+    lines.push(...oldMiddle.map(line => "-" + line));
+    lines.push(...newMiddle.map(line => "+" + line));
+
+    let diff = lines.join("\n");
+
+    if (diff.length > 30000) {
+      diff = diff.slice(0, 15000) +
+        "\n\n... aperçu du diff raccourci pour l'affichage ...\n\n" +
+        diff.slice(-12000);
     }
 
-    // 5. Vérification des fichiers et récupération des SHA réels.
+    return diff;
+  }
+
+  function validPath(path) {
+    return typeof path === "string" &&
+      path.trim() !== "" &&
+      !path.startsWith("/") &&
+      !path.includes("\\") &&
+      !path.includes("\0") &&
+      !path.split("/").some(part =>
+        part === ".." || part === ""
+      );
+  }
+
+  try {
+    // ÉTAPE 1 : LECTURE DU PROJET
+    resultBox.textContent = "📚 Lecture de l'ensemble du projet...";
+
+    const project = await readGitHubProjectFiles();
+
+    if (!project.files?.length) {
+      throw new Error("Aucun fichier exploitable trouvé dans le projet.");
+    }
+
+    if (!project.commit || !project.branch) {
+      throw new Error("Informations de branche ou de commit manquantes.");
+    }
+
     const existingFiles = new Map(
       project.files.map(file => [file.path, file])
     );
 
-    const seenPaths = new Set();
-    const validatedChanges = [];
-    let totalContent = 0;
+    // Préparer un contexte raisonnable pour l'analyse.
+    let contextLength = 0;
 
-    for (const change of proposal.changes) {
+    const projectContext = project.files.map(file => {
+      const content = file.content || "";
+      const remaining = Math.max(0, 65000 - contextLength);
+      const excerpt = content.length <= 10000
+        ? content
+        : content.slice(0, 7000) +
+          "\n\n[... partie centrale non transmise ...]\n\n" +
+          content.slice(-3000);
+
+      const usable = excerpt.slice(0, remaining);
+      contextLength += usable.length;
+
+      return {
+        path: file.path,
+        size: content.length,
+        content: usable
+      };
+    });
+
+    // ÉTAPE 2 : ANALYSE ET PLAN
+    resultBox.textContent =
+      "🧠 Analyse du projet...\nIdentification des fichiers concernés...";
+
+    const analysisPrompt = `
+Tu es un ingénieur logiciel senior. Tu dois analyser un dépôt existant avant toute modification.
+
+DÉPÔT : ${project.repository}
+BRANCHE : ${project.branch}
+COMMIT : ${project.commit}
+
+DEMANDE :
+${request}
+
+FICHIERS DU PROJET :
+${JSON.stringify(projectContext)}
+
+MISSION :
+Analyse l'architecture, les fichiers, leurs dépendances et les fonctionnalités existantes.
+Détermine précisément les fichiers nécessaires à la demande.
+
+Ne génère PAS encore le contenu des fichiers.
+Retourne uniquement un plan compact.
+
+RÈGLES :
+- Ne sélectionne que les fichiers réellement nécessaires.
+- Respecte l'architecture et le design existants.
+- Préserve les fonctionnalités déjà présentes.
+- N'invente aucun fichier ou fonction.
+- Ne crée pas de doublons.
+- Une suppression doit être réellement justifiée.
+- Utilise des chemins relatifs à la racine.
+- Maximum 20 fichiers.
+- Si aucun changement n'est nécessaire, retourne une liste vide.
+
+FORMAT OBLIGATOIRE : JSON valide uniquement.
+
+{
+  "summary": "Résumé du travail à effectuer",
+  "changes": [
+    {
+      "path": "chemin/fichier.js",
+      "operation": "update",
+      "reason": "Raison précise de cette modification"
+    }
+  ]
+}
+
+operation doit être exactement create, update ou delete.
+Ne fournis aucun contenu de fichier à cette étape.
+`;
+
+    const analysisAnswer = await askAI(analysisPrompt);
+    const plan = extractJson(analysisAnswer);
+
+    if (
+      !plan ||
+      typeof plan.summary !== "string" ||
+      !Array.isArray(plan.changes)
+    ) {
+      throw new Error("Le plan retourné par l'IA est incomplet.");
+    }
+
+    if (plan.changes.length === 0) {
+      resultBox.textContent =
+        "ℹ️ Aucun changement nécessaire.\n\n" + plan.summary;
+      return;
+    }
+
+    if (plan.changes.length > 20) {
+      throw new Error("Le plan dépasse la limite de 20 fichiers.");
+    }
+
+    // Vérifier le plan avant de générer les fichiers.
+    const seenPaths = new Set();
+    const plannedChanges = [];
+
+    for (const change of plan.changes) {
       if (
         !change ||
-        typeof change.path !== "string" ||
-        typeof change.operation !== "string" ||
-        typeof change.reason !== "string" ||
-        typeof change.diff !== "string"
+        !validPath(change.path) ||
+        typeof change.reason !== "string"
       ) {
-        throw new Error("Un changement proposé contient des informations invalides.");
+        throw new Error("Le plan contient un chemin ou une raison invalide.");
       }
 
       const path = change.path.trim();
       const operation = change.operation;
-
-      if (
-        !path ||
-        path.startsWith("/") ||
-        path.includes("\\") ||
-        path.includes("\0") ||
-        path.split("/").some(part => part === ".." || part === "")
-      ) {
-        throw new Error("Chemin de fichier non autorisé : " + path);
-      }
+      const existing = existingFiles.get(path);
 
       if (seenPaths.has(path)) {
-        throw new Error("Le même fichier apparaît plusieurs fois : " + path);
+        throw new Error("Fichier présent plusieurs fois dans le plan : " + path);
       }
 
       seenPaths.add(path);
@@ -1289,68 +1344,152 @@ CONSIGNES :
         throw new Error("Opération inconnue pour : " + path);
       }
 
-      const existing = existingFiles.get(path);
-
       if (operation === "create" && existing) {
         throw new Error("Le fichier à créer existe déjà : " + path);
       }
 
-      if ((operation === "update" || operation === "delete") && !existing) {
-        throw new Error("Le fichier à modifier ou supprimer est introuvable : " + path);
+      if (
+        (operation === "update" || operation === "delete") &&
+        !existing
+      ) {
+        throw new Error("Fichier introuvable pour la modification : " + path);
       }
 
-      if (!change.diff.trim()) {
-        throw new Error("Patch manquant pour : " + path);
-      }
-
-      const validated = {
+      plannedChanges.push({
         path,
         operation,
         reason: change.reason,
-        diff: change.diff
-      };
+        existing
+      });
+    }
 
-      if (operation === "delete") {
-        validated.content = "";
-        validated.sha = existing.sha;
-      } else {
-        if (typeof change.content !== "string") {
-          throw new Error("Contenu final manquant pour : " + path);
-        }
+    // ÉTAPE 3 : GÉNÉRATION INDIVIDUELLE DES FICHIERS
+    const validatedChanges = [];
+    let totalContent = 0;
 
-        if (change.content.length > 250000) {
-          throw new Error("Fichier trop volumineux : " + path);
-        }
+    for (let index = 0; index < plannedChanges.length; index++) {
+      const change = plannedChanges[index];
 
-        totalContent += change.content.length;
+      resultBox.textContent =
+        "🛠️ Génération des fichiers...\n\n" +
+        "Fichier " + (index + 1) + " sur " +
+        plannedChanges.length + "\n" +
+        change.path;
 
-        if (totalContent > 1200000) {
-          throw new Error("La taille totale des fichiers dépasse la limite autorisée.");
-        }
+      if (change.operation === "delete") {
+        validatedChanges.push({
+          path: change.path,
+          operation: "delete",
+          reason: change.reason,
+          content: "",
+          sha: change.existing.sha,
+          diff: makeDiff(change.path, change.existing.content, "")
+        });
 
-        validated.content = change.content;
+        continue;
+      }
 
-        if (operation === "update") {
-          validated.sha = existing.sha;
+      const originalContent = change.existing?.content || "";
+
+      const generationPrompt = `
+Tu es un ingénieur logiciel senior.
+
+DÉPÔT : ${project.repository}
+DEMANDE INITIALE :
+${request}
+
+FICHIER À ${change.operation === "create" ? "CRÉER" : "MODIFIER"} :
+${change.path}
+
+RAISON :
+${change.reason}
+
+${change.operation === "update"
+  ? "CONTENU COMPLET ACTUEL DU FICHIER :\n" + originalContent
+  : "Ce fichier n'existe pas encore. Crée-le en respectant l'architecture du projet."}
+
+AUTRES FICHIERS DU PROJET :
+${JSON.stringify(projectContext.map(file => ({
+  path: file.path,
+  excerpt: file.content.slice(0, 2500)
+})))}
+
+CONSIGNES :
+- Retourne le contenu COMPLET et final de ce fichier.
+- Pour une modification, conserve tout ce qui doit continuer à fonctionner.
+- Respecte les conventions et le design existants.
+- Assure la compatibilité avec les autres fichiers du projet.
+- Ne fournis aucune explication.
+- N'utilise pas de bloc Markdown.
+- Ne raccourcis jamais le fichier avec des commentaires du type "code inchangé".
+- Ne remplace pas le contenu par un simple extrait.
+- Retourne uniquement le contenu brut du fichier.
+`;
+
+      let content = await askAI(generationPrompt);
+
+      // Retirer un éventuel bloc Markdown ajouté par le modèle.
+      const fenced = content.match(/^```[a-zA-Z0-9_-]*\s*\n([\s\S]*?)\n```$/);
+
+      if (fenced) {
+        content = fenced[1];
+      }
+
+      if (!content.trim()) {
+        throw new Error("Contenu vide généré pour : " + change.path);
+      }
+
+      if (
+        content.includes("Voici le contenu") ||
+        content.includes("Voici le fichier")
+      ) {
+        throw new Error(
+          "L'IA a ajouté du texte autour du code de " + change.path +
+          ". Relance la préparation."
+        );
+      }
+
+      if (content.length > 250000) {
+        throw new Error("Fichier trop volumineux : " + change.path);
+      }
+
+      // Vérification supplémentaire pour les fichiers JSON.
+      if (change.path.toLowerCase().endsWith(".json")) {
+        try {
+          JSON.parse(content);
+        } catch (_) {
+          throw new Error("Le fichier JSON généré est invalide : " + change.path);
         }
       }
 
-      validatedChanges.push(validated);
+      totalContent += content.length;
+
+      if (totalContent > 1200000) {
+        throw new Error("La taille totale des fichiers dépasse la limite autorisée.");
+      }
+
+      validatedChanges.push({
+        path: change.path,
+        operation: change.operation,
+        reason: change.reason,
+        content,
+        sha: change.operation === "update" ? change.existing.sha : null,
+        diff: makeDiff(change.path, originalContent, content)
+      });
     }
 
-    // 6. Construire la proposition globale.
+    // ÉTAPE 4 : PROPOSITION GLOBALE
     const safeProposal = {
-      summary: proposal.summary,
+      summary: plan.summary,
       repository: project.repository,
       branch: project.branch,
       baseCommit: project.commit,
       changes: validatedChanges
     };
 
-    // Stockage temporaire dans la page, sans écriture GitHub.
+    // Rien n'est envoyé à GitHub à ce stade.
     resultBox._multiFileProposal = safeProposal;
 
-    // 7. Préparer l'affichage du plan et des patches.
     const operationLabels = {
       create: "➕ CRÉATION",
       update: "✏️ MODIFICATION",
@@ -1371,27 +1510,25 @@ CONSIGNES :
         "\n" + change.reason + "\n";
     });
 
-    const fullDiff = validatedChanges
-      .map(change =>
-        "### " + change.operation.toUpperCase() + " : " + change.path +
-        "\n" + change.diff
-      )
-      .join("\n\n");
+    const fullDiff = validatedChanges.map(change =>
+      "### " + change.operation.toUpperCase() +
+      " : " + change.path + "\n" + change.diff
+    ).join("\n\n");
 
     display += "\n\n```diff\n" + fullDiff + "\n```";
-
     resultBox.textContent = display;
 
-    // 8. Afficher l'aperçu coloré.
-    const lines = fullDiff.replace(/\r/g, "").split("\n");
-    let added = 0;
-    let removed = 0;
-
+    // ÉTAPE 5 : APERÇU VISUEL
     if (previewBox && diffContent) {
       previewBox.style.display = "block";
       diffContent.replaceChildren();
+    }
 
-      lines.forEach(lineText => {
+    let added = 0;
+    let removed = 0;
+
+    if (diffContent) {
+      fullDiff.replace(/\r/g, "").split("\n").forEach(lineText => {
         const line = document.createElement("div");
         line.textContent = lineText || " ";
         line.style.padding = "2px 8px";
@@ -1408,13 +1545,11 @@ CONSIGNES :
           line.style.background = "rgba(239,68,68,0.16)";
         } else if (
           lineText.startsWith("@@") ||
-          lineText.startsWith("diff ") ||
-          lineText.startsWith("index ") ||
+          lineText.startsWith("###") ||
           lineText.startsWith("---") ||
           lineText.startsWith("+++")
         ) {
           line.style.color = "#93c5fd";
-          line.style.background = "rgba(59,130,246,0.10)";
         } else {
           line.style.color = "#cbd5e1";
         }
@@ -1423,19 +1558,11 @@ CONSIGNES :
       });
     }
 
-    if (addedLabel) {
-      addedLabel.textContent = "+ " + added + " ajouts";
-    }
-
-    if (removedLabel) {
-      removedLabel.textContent = "− " + removed + " suppressions";
-    }
-
+    if (addedLabel) addedLabel.textContent = "+ " + added + " ajouts";
+    if (removedLabel) removedLabel.textContent = "− " + removed + " suppressions";
     if (summaryLabel) {
-      summaryLabel.textContent =
-        validatedChanges.length + " fichiers concernés";
+      summaryLabel.textContent = validatedChanges.length + " fichiers concernés";
     }
-
     if (toggleButton) toggleButton.textContent = "Masquer";
 
   } catch (error) {
@@ -1447,6 +1574,7 @@ CONSIGNES :
     console.error("Préparation multi-fichiers :", error);
   }
 }
+
 
 
 
