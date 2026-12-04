@@ -308,6 +308,7 @@ body.authenticated #authScreen {
   line-height:1.6;
   font-size:14px;
 "></div>
+
 <div id="githubModification" style="
   margin-top:25px;
   padding:18px;
@@ -315,13 +316,13 @@ body.authenticated #authScreen {
   background:#171e2b;
   color:#f1f5f9;
 ">
-  <h3>🛠️ Modifier avec l'IA</h3>
+  <h3>🛠️ Modifier le projet avec l'IA</h3>
 
-  <p>Décris ce que tu souhaites modifier dans ce fichier.</p>
+  <p>Décris les améliorations que tu souhaites apporter à l'ensemble du projet.</p>
 
   <textarea
     id="githubModificationPrompt"
-    placeholder="Exemple : corrige les bugs de ce fichier sans toucher aux autres fonctionnalités..."
+    placeholder="Exemple : améliore la navigation du projet sans supprimer les fonctionnalités existantes..."
     rows="5"
     style="
       width:100%;
@@ -337,31 +338,32 @@ body.authenticated #authScreen {
   ></textarea>
 
   <button
-  type="button"
-  class="link-btn"
-  onclick="prepareGitHubModification()"
-  style="width:100%;margin-top:12px;"
->
-  ✨ Préparer la modification
-</button>
-<button
-  type="button"
-  class="link-btn"
-  onclick="copyGitHubPatch()"
-  style="width:100%;margin-top:10px;"
->
-  📋 Copier le patch
-  
-<button
-  type="button"
-  class="link-btn"
-  onclick="confirmGitHubModification()"
-  style="width:100%;margin-top:10px;background:#166534;"
->
-  ✅ Valider cette modification
-</button>
+    type="button"
+    class="link-btn"
+    onclick="prepareGitHubModification()"
+    style="width:100%;margin-top:12px;"
+  >
+    ✨ Analyser et préparer les modifications
+  </button>
 
-</button>
+  <button
+    type="button"
+    class="link-btn"
+    onclick="copyGitHubPatch()"
+    style="width:100%;margin-top:10px;"
+  >
+    📋 Copier le patch
+  </button>
+
+  <button
+    type="button"
+    class="link-btn"
+    onclick="confirmGitHubModification()"
+    style="width:100%;margin-top:10px;background:#166534;"
+  >
+    ✅ Valider toutes les modifications
+  </button>
+
   <div id="githubModificationResult" style="
     display:none;
     margin-top:18px;
@@ -372,78 +374,76 @@ body.authenticated #authScreen {
     white-space:pre-wrap;
     overflow-wrap:anywhere;
   "></div>
-  
 
-<div id="githubDiffPreview" style="
-  display:none;
-  margin-top:18px;
-  border:1px solid #344768;
-  border-radius:12px;
-  overflow:hidden;
-  background:#0b1220;
-">
-  <div style="
-    display:flex;
-    justify-content:space-between;
-    align-items:center;
-    flex-wrap:wrap;
-    gap:10px;
-    padding:14px;
-    border-bottom:1px solid #344768;
+  <div id="githubDiffPreview" style="
+    display:none;
+    margin-top:18px;
+    border:1px solid #344768;
+    border-radius:12px;
+    overflow:hidden;
+    background:#0b1220;
   ">
-    <h4 style="margin:0;">
-      🔍 Aperçu des modifications
-    </h4>
+    <div style="
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      flex-wrap:wrap;
+      gap:10px;
+      padding:14px;
+      border-bottom:1px solid #344768;
+    ">
+      <h4 style="margin:0;">
+        🔍 Aperçu global des modifications
+      </h4>
 
-    <button
-      type="button"
-      onclick="toggleGitHubDiffPreview()"
-      id="githubDiffToggle"
-      style="
-        padding:7px 12px;
-        border:1px solid #64748b;
-        border-radius:8px;
-        background:#1e293b;
-        color:white;
-        cursor:pointer;
-      "
-    >
-      Masquer
-    </button>
+      <button
+        type="button"
+        onclick="toggleGitHubDiffPreview()"
+        id="githubDiffToggle"
+        style="
+          padding:7px 12px;
+          border:1px solid #64748b;
+          border-radius:8px;
+          background:#1e293b;
+          color:white;
+          cursor:pointer;
+        "
+      >
+        Masquer
+      </button>
+    </div>
+
+    <div style="
+      display:flex;
+      flex-wrap:wrap;
+      gap:12px;
+      padding:12px 14px;
+      border-bottom:1px solid #344768;
+      font-size:13px;
+    ">
+      <span id="githubDiffAdded" style="color:#86efac;">
+        + 0 ajout
+      </span>
+
+      <span id="githubDiffRemoved" style="color:#fca5a5;">
+        − 0 suppression
+      </span>
+
+      <span id="githubDiffSummary" style="color:#cbd5e1;">
+        En attente d'analyse
+      </span>
+    </div>
+
+    <div id="githubDiffContent" style="
+      padding:12px;
+      overflow-x:auto;
+      font-family:monospace;
+      font-size:12px;
+      white-space:pre;
+    "></div>
   </div>
-
-  <div style="
-    display:flex;
-    flex-wrap:wrap;
-    gap:12px;
-    padding:12px 14px;
-    border-bottom:1px solid #344768;
-    font-size:13px;
-  ">
-    <span id="githubDiffAdded" style="color:#86efac;">
-      + 0 ajout
-    </span>
-
-    <span id="githubDiffRemoved" style="color:#fca5a5;">
-      − 0 suppression
-    </span>
-
-    <span id="githubDiffSummary" style="color:#cbd5e1;">
-      En attente d'analyse
-    </span>
-  </div>
-
-  <div id="githubDiffContent" style="
-    padding:12px;
-    overflow-x:auto;
-    font-family:monospace;
-    font-size:12px;
-    white-space:pre;
-      "></div>
-
 </div>
-</div>
-</div>
+
 
   <pre id="githubFileContent" style="
     white-space:pre-wrap;
