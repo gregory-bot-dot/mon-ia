@@ -1113,38 +1113,45 @@ async function prepareGitHubModification() {
     }
   }
 
-  async function askAI(prompt) {
-    const response = await fetch(PROXY_URL, {
-      method: "POST",
-      headers: await getAuthHeaders(),
-      body: JSON.stringify({
-        mode: "auto",
-        messages: [{ role: "user", content: prompt }],
-        stream: false
-      })
-    });
+  async function askAI(prompt, systemPrompt = "") {
+  const response = await fetch(PROXY_URL, {
+    method: "POST",
+    headers: await getAuthHeaders(),
+    body: JSON.stringify({
+      mode: "auto",
+      systemPrompt: systemPrompt,
+      messages: [
+        { role: "user", content: prompt }
+      ],
+      stream: false
+    })
+  });
 
-    const raw = await response.text();
-    let result;
+  const raw = await response.text();
+  let result;
 
-    try {
-      result = JSON.parse(raw);
-    } catch (_) {
-      throw new Error("Réponse du serveur IA illisible : " + raw.slice(0, 500));
-    }
-
-    if (!response.ok) {
-      throw new Error(result.error || "Erreur pendant la demande à l'IA.");
-    }
-
-    const answer = result.choices?.[0]?.message?.content;
-
-    if (typeof answer !== "string" || !answer.trim()) {
-      throw new Error("L'IA n'a retourné aucun contenu.");
-    }
-
-    return answer.trim();
+  try {
+    result = JSON.parse(raw);
+  } catch (_) {
+    throw new Error(
+      "Réponse du serveur IA illisible : " + raw.slice(0, 500)
+    );
   }
+
+  if (!response.ok) {
+    throw new Error(
+      result.error || "Erreur pendant la demande à l'IA."
+    );
+  }
+
+  const answer = result.choices?.[0]?.message?.content;
+
+  if (typeof answer !== "string" || !answer.trim()) {
+    throw new Error("L'IA n'a retourné aucun contenu.");
+  }
+
+  return answer.trim();
+}
 
   function makeDiff(path, oldContent, newContent) {
     const oldLines = oldContent ? oldContent.replace(/\r/g, "").split("\n") : [];
@@ -1318,7 +1325,10 @@ Ne fournis aucun contenu de fichier à cette étape.
     let plan;
 
 try {
-  const analysisAnswer = await askAI(analysisPrompt);
+  const analysisAnswer = await askAI(
+  analysisPrompt,
+  "Tu es un moteur d'analyse de dépôt logiciel. Tu dois répondre exclusivement avec un objet JSON valide. Aucun Markdown, aucune balise ``` et aucune explication hors du JSON. Respecte exactement le schéma demandé par l'utilisateur."
+);
   plan = extractJson(analysisAnswer);
 
 } catch (firstError) {
@@ -1350,7 +1360,10 @@ Respecte exactement cette structure :
 N'interromps jamais le JSON avant sa fermeture.
 `;
 
-    const retryAnswer = await askAI(retryPrompt);
+    const retryAnswer = await askAI(
+  retryPrompt,
+  "Tu es un moteur d'analyse de dépôt logiciel. Tu dois répondre exclusivement avec un objet JSON valide. Aucun Markdown, aucune balise ``` et aucune explication hors du JSON. Respecte exactement le schéma demandé par l'utilisateur."
+);
 
     plan = extractJson(retryAnswer);
 }
