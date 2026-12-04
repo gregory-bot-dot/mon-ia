@@ -1270,6 +1270,16 @@ ${request}
 FICHIERS DU PROJET :
 ${JSON.stringify(projectContext)}
 
+ARCHITECTURE ET FICHIERS ACTIFS :
+- index.html est le point d'entrée principal.
+- Les feuilles CSS sont chargées depuis les balises link de index.html.
+- design-v3.css est la feuille de style de référence pour l'interface actuelle.
+- design-v2.css est une ancienne version : ne pas la modifier pour une demande concernant le design actuel.
+- Vérifie les fichiers réellement chargés et utilisés avant de proposer une modification.
+- Pour une fonction JavaScript, recherche sa définition et ses appels dans les fichiers transmis.
+- Ne suppose jamais qu'un fichier est actif uniquement parce qu'il existe dans le dépôt.
+- Si les informations ne permettent pas d'identifier le bon fichier, ne propose aucune modification hasardeuse.
+
 MISSION :
 Analyse l'architecture, les fichiers, leurs dépendances et les fonctionnalités existantes.
 Détermine précisément les fichiers nécessaires à la demande.
