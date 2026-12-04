@@ -1515,9 +1515,15 @@ ${JSON.stringify(projectContext.map(file => ({
 
 MISSION :
 Ne réécris JAMAIS le fichier complet.
-Propose uniquement les petites modifications nécessaires.
+Propose uniquement les petites modifications nécessaires sous forme d'edits.
 
-Retourne exclusivement un JSON valide sous cette forme :
+INTERDICTIONS ABSOLUES :
+- NE RETOURNE JAMAIS de diff unifié (---, +++, @@, +, -).
+- NE RETOURNE JAMAIS de bloc Markdown, ni de texte avant/après le JSON.
+- NE METS PAS de backticks, pas d'explication.
+- N'utilise pas de "..." pour abréger du code.
+
+FORMAT OBLIGATOIRE (JSON strict) :
 {
   "edits": [
     {
@@ -1527,17 +1533,13 @@ Retourne exclusivement un JSON valide sous cette forme :
   ]
 }
 
-RÈGLES IMPÉRATIVES :
-- Chaque find doit correspondre exactement à un seul passage original.
-- Utilise des extraits suffisamment précis pour être uniques.
+RÈGLES :
+- Chaque find doit correspondre EXACTEMENT à un seul passage original.
+- Extrait suffisamment long pour être unique (≥ 2 lignes si possible).
 - Ne modifie que ce qui est nécessaire à la demande.
-- Conserve intégralement les fonctionnalités sans rapport avec la demande.
-- Ne supprime aucun code non concerné.
-- Ne raccourcis jamais le fichier.
-- Plusieurs modifications sont possibles, maximum 20.
-- N'utilise jamais de points de suspension pour remplacer du code.
-- Le JSON doit être valide, avec les caractères spéciaux correctement échappés.
-- Ne donne aucune explication ni aucun bloc Markdown.
+- Conserve intégralement les fonctionnalités sans rapport.
+- Maximum 20 edits.
+- Si aucune modification n'est possible sans casser le fichier, retourne : {"edits": []}
 `;
 
         const patchAnswer = await askAI(patchPrompt);
