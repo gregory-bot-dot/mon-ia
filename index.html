@@ -1224,27 +1224,34 @@ async function prepareGitHubModification() {
       project.files.map(file => [file.path, file])
     );
 
-    // Préparer un contexte raisonnable pour l'analyse.
-    let contextLength = 0;
+    // Préparer un contexte plus complet pour l'analyse.
+let contextLength = 0;
+const MAX_ANALYSIS_CONTEXT = 120000;
 
-    const projectContext = project.files.map(file => {
-      const content = file.content || "";
-      const remaining = Math.max(0, 65000 - contextLength);
-      const excerpt = content.length <= 10000
-        ? content
-        : content.slice(0, 7000) +
-          "\n\n[... partie centrale non transmise ...]\n\n" +
-          content.slice(-3000);
+const projectContext = project.files.map(file => {
+  const content = file.content || "";
+  const remaining = Math.max(
+    0,
+    MAX_ANALYSIS_CONTEXT - contextLength
+  );
 
-      const usable = excerpt.slice(0, remaining);
-      contextLength += usable.length;
+  // Transmettre les fichiers jusqu'à 100 000 caractères
+  // en intégralité afin que l'IA puisse voir les fonctions.
+  const excerpt = content.length <= 100000
+    ? content
+    : content.slice(0, 7000) +
+      "\n\n[... partie centrale non transmise ...]\n\n" +
+      content.slice(-3000);
 
-      return {
-        path: file.path,
-        size: content.length,
-        content: usable
-      };
-    });
+  const usable = excerpt.slice(0, remaining);
+  contextLength += usable.length;
+
+  return {
+    path: file.path,
+    size: content.length,
+    content: usable
+  };
+});
 
     // ÉTAPE 2 : ANALYSE ET PLAN
     resultBox.textContent =
