@@ -283,33 +283,7 @@ body.authenticated #authScreen {
     <h3 id="githubCurrentPath">Fichiers du dépôt</h3>
     <div id="githubFiles"></div>
   </div>
-
-  <div id="githubFileViewer" style="display:none;margin-top:20px;">
-  <button class="link-btn" onclick="closeGitHubFile()">
-    ⬅️ Retour aux fichiers
-  </button>
-
-  <h3 id="githubFileName"></h3>
-<div style="margin:15px 0;">
-  <button class="link-btn" onclick="analyzeGitHubFile()">
-    🧠 Analyser ce fichier avec l'IA
-  </button>
-</div>
-
-<div id="githubAnalysis" style="
-  display:none;
-  margin:15px 0;
-  padding:18px;
-  border-radius:12px;
-  background:#1b2230;
-  color:#f1f5f9;
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  line-height:1.6;
-  font-size:14px;
-"></div>
-
-<div id="githubModification" style="
+  <div id="githubModification" style="
   margin-top:25px;
   padding:18px;
   border-radius:14px;
@@ -443,6 +417,33 @@ body.authenticated #authScreen {
     "></div>
   </div>
 </div>
+
+  <div id="githubFileViewer" style="display:none;margin-top:20px;">
+  <button class="link-btn" onclick="closeGitHubFile()">
+    ⬅️ Retour aux fichiers
+  </button>
+
+  <h3 id="githubFileName"></h3>
+<div style="margin:15px 0;">
+  <button class="link-btn" onclick="analyzeGitHubFile()">
+    🧠 Analyser ce fichier avec l'IA
+  </button>
+</div>
+
+<div id="githubAnalysis" style="
+  display:none;
+  margin:15px 0;
+  padding:18px;
+  border-radius:12px;
+  background:#1b2230;
+  color:#f1f5f9;
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  line-height:1.6;
+  font-size:14px;
+"></div>
+
+
 
 
   <pre id="githubFileContent" style="
