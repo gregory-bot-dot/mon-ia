@@ -1352,30 +1352,7 @@ N'interromps jamais le JSON avant sa fermeture.
 
     const retryAnswer = await askAI(retryPrompt);
 
-  try {
     plan = extractJson(retryAnswer);
-
-  } catch (retryError) {
-    // Secours : récupérer un fichier existant
-    // clairement nommé dans la réponse de l'IA.
-    const mentionedFiles = project.files.filter(file =>
-      retryAnswer.includes("`" + file.path + "`")
-    );
-
-    if (mentionedFiles.length !== 1) {
-      throw retryError;
-    }
-
-    plan = {
-      summary: "Modification ciblée proposée par l'IA.",
-      changes: [{
-        path: mentionedFiles[0].path,
-        operation: "update",
-        reason: "Modification identifiée dans la réponse de l'analyse."
-      }]
-    };
-  }
-  }
 
     if (
       !plan ||
