@@ -1542,19 +1542,94 @@ RÈGLES :
 - Si aucune modification n'est possible sans casser le fichier, retourne : {"edits": []}
 `;
 
-        const patchAnswer = await askAI(patchPrompt);
-        const patch = extractJson(patchAnswer);
+        // Détecte les réponses au format diff ou Markdown.
+function looksLikeDiff(text) {
+  const t = (text || "").trim();
 
-        if (
-          !patch ||
-          !Array.isArray(patch.edits) ||
-          patch.edits.length === 0 ||
-          patch.edits.length > 20
-        ) {
-          throw new Error(
-            "L'IA n'a pas fourni un patch valide pour " + change.path
-          );
-        }
+  return /^(?:diff\b|Index: )/im.test(t)
+    || /^---\s/m.test(t)
+    || /^\+\+\+\s/m.test(t)
+    || /^@@/m.test(t)
+    || /^```/m.test(t);
+}
+
+// Demande et vérifie un patch JSON.
+async function getValidPatch(prompt, path) {
+  const answer = await askAI(prompt);
+
+  if (looksLikeDiff(answer)) {
+    throw new Error("DIFF_FORMAT");
+  }
+
+  let json;
+
+  try {
+    json = extractJson(answer);
+  } catch (_) {
+    throw new Error("JSON_INVALID");
+  }
+
+  if (!json || !Array.isArray(json.edits)) {
+    throw new Error("JSON_INVALID");
+  }
+
+  if (json.edits.length === 0) {
+    throw new Error(
+      "Aucune modification proposée pour " + path
+    );
+  }
+
+  if (json.edits.length > 20) {
+    throw new Error("Trop d'edits (>20) pour " + path);
+  }
+
+  return json;
+}
+
+let patch;
+
+try {
+  patch = await getValidPatch(patchPrompt, change.path);
+
+} catch (err) {
+
+  // On ne relance que pour un problème de format.
+  if (
+    err.message !== "DIFF_FORMAT" &&
+    err.message !== "JSON_INVALID"
+  ) {
+    throw err;
+  }
+
+  resultBox.textContent =
+    "⚠️ Format invalide pour " + change.path +
+    ". Nouvelle tentative avec des consignes renforcées...";
+
+  const strictReminder = `
+${patchPrompt}
+
+RAPPEL CRITIQUE :
+Ta réponse précédente contenait un diff ou un JSON invalide.
+
+Recommence intégralement.
+
+La réponse doit être un objet JSON pur.
+Premier caractère : {
+Dernier caractère : }
+
+Aucun diff.
+Aucun @@.
+Aucun +++.
+Aucun ---.
+Aucun backtick.
+Aucune explication.
+Aucun texte avant ou après le JSON.
+
+Respecte exactement le format demandé.
+`;
+
+  patch = await getValidPatch(strictReminder, change.path);
+}
 
         content = originalContent;
 
