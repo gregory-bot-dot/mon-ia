@@ -1568,7 +1568,7 @@ function looksLikeDiff(text) {
 
 // Demande et vérifie un patch JSON.
 async function getValidPatch(prompt, path) {
-  const answer = await askAI(prompt);
+  const answer = await askAI(prompt, "Tu es un moteur de modification de code. Réponds exclusivement en JSON strict avec une propriété edits contenant find et replace. Aucun diff, aucun Markdown, aucune explication. Effectue uniquement les changements minimaux et conserve tout le code sans rapport avec la demande.");
 
   if (looksLikeDiff(answer)) {
     throw new Error("DIFF_FORMAT");
