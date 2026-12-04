@@ -1332,8 +1332,47 @@ Ne fournis aucun contenu de fichier à cette étape.
       }
 
       const path = change.path.trim();
-      const operation = change.operation;
-      const existing = existingFiles.get(path);
+      let existing = existingFiles.get(path);
+
+// Vérification directe auprès de GitHub si le fichier
+// n'a pas été chargé dans les 30 premiers fichiers.
+if (!existing) {
+  const checkResponse = await fetch(
+    PROXY_URL + "/github/file?repo=" +
+    encodeURIComponent(project.repository) +
+    "&path=" + encodeURIComponent(path),
+    {
+      method: "GET",
+      headers: await getAuthHeaders()
+    }
+  );
+
+  if (checkResponse.ok) {
+    const checkedFile = await checkResponse.json();
+
+    if (
+      typeof checkedFile.content !== "string" ||
+      !checkedFile.sha
+    ) {
+      throw new Error(
+        "Impossible de vérifier le fichier : " + path
+      );
+    }
+
+    existing = {
+      path: checkedFile.path || path,
+      sha: checkedFile.sha,
+      content: checkedFile.content
+    };
+
+    existingFiles.set(path, existing);
+
+  } else if (checkResponse.status !== 404) {
+    throw new Error(
+      "Erreur pendant la vérification GitHub de " + path
+    );
+  }
+}
 
       if (seenPaths.has(path)) {
         throw new Error("Fichier présent plusieurs fois dans le plan : " + path);
