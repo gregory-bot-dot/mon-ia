@@ -1331,8 +1331,9 @@ Ne fournis aucun contenu de fichier à cette étape.
         throw new Error("Le plan contient un chemin ou une raison invalide.");
       }
 
-      const path = change.path.trim();
-      let existing = existingFiles.get(path);
+     const path = change.path.trim();
+const operation = change.operation;
+let existing = existingFiles.get(path);
 
 // Vérification directe auprès de GitHub si le fichier
 // n'a pas été chargé dans les 30 premiers fichiers.
