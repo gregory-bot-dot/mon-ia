@@ -2986,7 +2986,7 @@ async function regenerate() {
   await runChat(session, userMsg.content, content, mode);
 }
 
-async function runChat(session, storedText, requestContent, requestMode) {
+async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter") {
   isSending = true;
   document.getElementById("sendBtn").disabled = true;
   refreshActions();
