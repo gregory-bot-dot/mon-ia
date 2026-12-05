@@ -3168,7 +3168,7 @@ async function regenerate() {
   await runChat(session, userMsg.content, content, mode, provider);
 }
 
-async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter") {
+async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter", selectedModel = null) {
   isSending = true;
   document.getElementById("sendBtn").disabled = true;
   refreshActions();
@@ -3198,6 +3198,7 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
       headers: await getAuthHeaders(),
       body: JSON.stringify({
   provider: selectedProvider || "openrouter",
+  model: selectedModel,
   mode: requestMode,
   messages: messagesToSend,
   stream: true
