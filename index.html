@@ -3011,10 +3011,11 @@ async function runChat(session, storedText, requestContent, requestMode) {
       method: "POST",
       headers: await getAuthHeaders(),
       body: JSON.stringify({
-        mode: requestMode,
-        messages: messagesToSend,
-        stream: true
-      })
+  provider: selectedProvider || "openrouter",
+  mode: requestMode,
+  messages: messagesToSend,
+  stream: true
+})
     });
 
     if (!response.ok) {
