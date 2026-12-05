@@ -3092,6 +3092,7 @@ async function sendMessage() {
   let selectedProvider = typeof currentProvider !== "undefined"
   ? currentProvider
   : "openrouter";
+  let selectedModel = currentModel;
   let storedText = text;
 
   if (pendingImage) {
@@ -3126,12 +3127,13 @@ async function sendMessage() {
   content: requestContent,
   mode: requestMode,
   provider: selectedProvider
+  model: selectedModel
 };
 
   box.value = "";
   clearPendingImage();
 
-  await runChat(session, storedText, requestContent, requestMode, selectedProvider);
+  await runChat(session, storedText, requestContent, requestMode, selectedProvider, selectedModel);
 }
 
 async function regenerate() {
