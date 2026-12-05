@@ -66,7 +66,24 @@ body { margin: 0; background: #080d1b; color: #edf2ff; font-family: Arial, sans-
 .action-btn { background: transparent; border: 1px solid #2c3b59; color: #9aaccb; border-radius: 14px; padding: 5px 11px; font-size: 12px; cursor: pointer; }
 .action-btn:active { background: #18243b; }
 .model-tag { font-size: 11px; color: #6f83a6; align-self: center; margin-left: auto; }
-.composer { padding: 12px; background: #17233d; border: 1px solid #344768; border-radius: 15px; flex-shrink: 0; }
+
+.ai-provider-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ai-provider-row select {
+  min-width: 0;
+  flex: 1;
+  padding: 9px 10px;
+  color: #cbd7ef;
+  background: #121e35;
+  border: 1px solid #2c3b59;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
 textarea { width: 100%; min-height: 50px; max-height: 140px; resize: none; color: white; background: transparent; border: none; outline: none; font-size: 16px; font-family: inherit; }
 .tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .tool { padding: 8px 12px; background: #121e35; border: 1px solid #2c3b59; border-radius: 20px; color: #cbd7ef; font-size: 13px; cursor: pointer; }
@@ -462,6 +479,27 @@ body.authenticated #authScreen {
     <div class="chat" id="chat"></div>
 
     <div class="composer">
+      
+<div class="ai-provider-row">
+  <select id="providerSelect" onchange="changeProvider(this.value)">
+    <option value="groq">Groq — Gratuit</option>
+    <option value="openrouter">OpenRouter — Gratuit</option>
+    <option value="gemini" disabled>Gemini — Bientôt</option>
+  </select>
+
+  <select id="modelSelect" onchange="changeModel(this.value)">
+  </select>
+</div>
+<div class="ai-provider-row">
+  <select id="providerSelect" onchange="changeProvider(this.value)">
+    <option value="groq">Groq — Gratuit</option>
+    <option value="openrouter">OpenRouter — Gratuit</option>
+    <option value="gemini" disabled>Gemini — Bientôt</option>
+  </select>
+
+  <select id="modelSelect" onchange="changeModel(this.value)">
+  </select>
+</div>
       <textarea id="prompt" placeholder="Pose-moi une question..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
       <div class="tools">
         <button class="tool" id="imageBtn" onclick="document.getElementById('fileInput').click()">▧ Image</button>
@@ -2175,6 +2213,156 @@ try {
 }
 let currentSessionId = null;
 let currentMode = "auto";
+const PROVIDER_MODELS = {
+  groq: [
+    { value: "openai/gpt-oss-120b", label: "GPT OSS 120B" },
+    { value: "openai/gpt-oss-20b", label: "GPT OSS 20B" }
+  ],
+  openrouter: [
+    { value: "openrouter/free", label: "OpenRouter Free" },
+    { value: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron" },
+    { value: "google/gemma-4-26b-a4b-it:free", label: "Gemma" },
+    { value: "baidu/ernie-5.5-flash-preview:free", label: "Ernie" },
+    { value: "particle-ai/particle-1:free", label: "Particle" },
+    { value: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron Vision" }
+  ]
+};
+
+let currentProvider = "groq";
+let currentModel = PROVIDER_MODELS.groq[0].value;
+
+try {
+  const savedProvider = localStorage.getItem("ai_hub_provider");
+  if (PROVIDER_MODELS[savedProvider]) currentProvider = savedProvider;
+
+  const savedModel = localStorage.getItem("ai_hub_model");
+  if (
+    savedModel &&
+    PROVIDER_MODELS[currentProvider].some(m => m.value === savedModel)
+  ) {
+    currentModel = savedModel;
+  } else {
+    currentModel = PROVIDER_MODELS[currentProvider][0].value;
+  }
+} catch (e) {}
+
+function updateProviderModels() {
+  const select = document.getElementById("modelSelect");
+  const providerSelect = document.getElementById("providerSelect");
+
+  if (!select || !providerSelect) return;
+
+  providerSelect.value = currentProvider;
+  select.innerHTML = "";
+
+  PROVIDER_MODELS[currentProvider].forEach(function(model) {
+    const option = document.createElement("option");
+    option.value = model.value;
+    option.textContent = model.label;
+    select.appendChild(option);
+  });
+
+  select.value = currentModel;
+}
+
+function changeProvider(provider) {
+  if (!PROVIDER_MODELS[provider]) return;
+
+  currentProvider = provider;
+  currentModel = PROVIDER_MODELS[provider][0].value;
+
+  try {
+    localStorage.setItem("ai_hub_provider", currentProvider);
+    localStorage.setItem("ai_hub_model", currentModel);
+  } catch (e) {}
+
+  updateProviderModels();
+}
+
+function changeModel(model) {
+  if (!PROVIDER_MODELS[currentProvider].some(m => m.value === model)) return;
+
+  currentModel = model;
+
+  try {
+    localStorage.setItem("ai_hub_model", currentModel);
+  } catch (e) {}
+}
+const PROVIDER_MODELS = {
+  groq: [
+    { value: "openai/gpt-oss-120b", label: "GPT OSS 120B" },
+    { value: "openai/gpt-oss-20b", label: "GPT OSS 20B" }
+  ],
+  openrouter: [
+    { value: "openrouter/free", label: "OpenRouter Free" },
+    { value: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron" },
+    { value: "google/gemma-4-26b-a4b-it:free", label: "Gemma" },
+    { value: "baidu/ernie-5.5-flash-preview:free", label: "Ernie" },
+    { value: "particle-ai/particle-1:free", label: "Particle" },
+    { value: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron Vision" }
+  ]
+};
+
+let currentProvider = "groq";
+let currentModel = PROVIDER_MODELS.groq[0].value;
+
+try {
+  const savedProvider = localStorage.getItem("ai_hub_provider");
+  if (PROVIDER_MODELS[savedProvider]) currentProvider = savedProvider;
+
+  const savedModel = localStorage.getItem("ai_hub_model");
+  if (
+    savedModel &&
+    PROVIDER_MODELS[currentProvider].some(m => m.value === savedModel)
+  ) {
+    currentModel = savedModel;
+  } else {
+    currentModel = PROVIDER_MODELS[currentProvider][0].value;
+  }
+} catch (e) {}
+
+function updateProviderModels() {
+  const select = document.getElementById("modelSelect");
+  const providerSelect = document.getElementById("providerSelect");
+
+  if (!select || !providerSelect) return;
+
+  providerSelect.value = currentProvider;
+  select.innerHTML = "";
+
+  PROVIDER_MODELS[currentProvider].forEach(function(model) {
+    const option = document.createElement("option");
+    option.value = model.value;
+    option.textContent = model.label;
+    select.appendChild(option);
+  });
+
+  select.value = currentModel;
+}
+
+function changeProvider(provider) {
+  if (!PROVIDER_MODELS[provider]) return;
+
+  currentProvider = provider;
+  currentModel = PROVIDER_MODELS[provider][0].value;
+
+  try {
+    localStorage.setItem("ai_hub_provider", currentProvider);
+    localStorage.setItem("ai_hub_model", currentModel);
+  } catch (e) {}
+
+  updateProviderModels();
+}
+
+function changeModel(model) {
+  if (!PROVIDER_MODELS[currentProvider].some(m => m.value === model)) return;
+
+  currentModel = model;
+
+  try {
+    localStorage.setItem("ai_hub_model", currentModel);
+  } catch (e) {}
+}
 
 try {
   const saved = localStorage.getItem('ai_hub_mode');
@@ -3145,6 +3333,7 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
 // INITIALIZATION
 // ==========================================
 function initializeApp() {
+  updateProviderModels();
   const btn = document.querySelector(
     '.mode[data-mode="' + currentMode + '"]'
   );
