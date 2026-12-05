@@ -2975,15 +2975,17 @@ async function regenerate() {
 
   let content = userMsg.content;
   let mode = currentMode;
+  let provider = "openrouter";
 
   if (lastRequest &&
       lastRequest.stored === userMsg.content &&
       Array.isArray(lastRequest.content)) {
     content = lastRequest.content;
-    mode = lastRequest.mode;
+mode = lastRequest.mode;
+provider = lastRequest.provider || "openrouter";
   }
 
-  await runChat(session, userMsg.content, content, mode);
+  await runChat(session, userMsg.content, content, mode, provider);
 }
 
 async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter") {
