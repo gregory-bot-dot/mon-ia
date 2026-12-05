@@ -2205,71 +2205,7 @@ try {
 }
 let currentSessionId = null;
 let currentMode = "auto";
-const PROVIDER_MODELS = {
-  groq: [
-    { value: "openai/gpt-oss-120b", label: "GPT OSS 120B" },
-    { value: "openai/gpt-oss-20b", label: "GPT OSS 20B" }
-  ],
-  openrouter: [
-    { value: "openrouter/free", label: "OpenRouter Free" },
-    { value: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron" },
-    { value: "google/gemma-4-26b-a4b-it:free", label: "Gemma" },
-    { value: "baidu/ernie-5.5-flash-preview:free", label: "Ernie" },
-    { value: "particle-ai/particle-1:free", label: "Particle" },
-    { value: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron Vision" }
-  ]
-};
 
-let currentProvider = "groq";
-let currentModel = PROVIDER_MODELS.groq[0].value;
-
-try {
-  const savedProvider = localStorage.getItem("ai_hub_provider");
-  if (PROVIDER_MODELS[savedProvider]) currentProvider = savedProvider;
-
-  const savedModel = localStorage.getItem("ai_hub_model");
-  if (
-    savedModel &&
-    PROVIDER_MODELS[currentProvider].some(m => m.value === savedModel)
-  ) {
-    currentModel = savedModel;
-  } else {
-    currentModel = PROVIDER_MODELS[currentProvider][0].value;
-  }
-} catch (e) {}
-
-function updateProviderModels() {
-  const select = document.getElementById("modelSelect");
-  const providerSelect = document.getElementById("providerSelect");
-
-  if (!select || !providerSelect) return;
-
-  providerSelect.value = currentProvider;
-  select.innerHTML = "";
-
-  PROVIDER_MODELS[currentProvider].forEach(function(model) {
-    const option = document.createElement("option");
-    option.value = model.value;
-    option.textContent = model.label;
-    select.appendChild(option);
-  });
-
-  select.value = currentModel;
-}
-
-function changeProvider(provider) {
-  if (!PROVIDER_MODELS[provider]) return;
-
-  currentProvider = provider;
-  currentModel = PROVIDER_MODELS[provider][0].value;
-
-  try {
-    localStorage.setItem("ai_hub_provider", currentProvider);
-    localStorage.setItem("ai_hub_model", currentModel);
-  } catch (e) {}
-
-  updateProviderModels();
-}
 
 function changeModel(model) {
   if (!PROVIDER_MODELS[currentProvider].some(m => m.value === model)) return;
