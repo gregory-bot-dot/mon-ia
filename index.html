@@ -2901,7 +2901,9 @@ async function sendMessage() {
 
   let requestContent = text;
   let requestMode = currentMode;
-  let selectedProvider = currentProvider || "openrouter";
+  let selectedProvider = typeof currentProvider !== "undefined"
+  ? currentProvider
+  : "openrouter";
   let storedText = text;
 
   if (pendingImage) {
