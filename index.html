@@ -2158,6 +2158,7 @@ document.getElementById("loginForm").addEventListener("submit", async function(e
     const email = document.getElementById("loginEmail").value.trim();
     const password = document.getElementById("loginPassword").value;
 
+    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
     await auth.signInWithEmailAndPassword(email, password);
 
   } catch (err) {
