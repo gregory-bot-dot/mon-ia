@@ -2934,15 +2934,16 @@ async function sendMessage() {
   addMessageToUI(storedText, "user");
 
   lastRequest = {
-    stored: storedText,
-    content: requestContent,
-    mode: requestMode
-  };
+  stored: storedText,
+  content: requestContent,
+  mode: requestMode,
+  provider: selectedProvider
+};
 
   box.value = "";
   clearPendingImage();
 
-  await runChat(session, storedText, requestContent, requestMode);
+  await runChat(session, storedText, requestContent, requestMode, selectedProvider);
 }
 
 async function regenerate() {
