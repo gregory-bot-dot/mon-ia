@@ -217,41 +217,88 @@ body.authenticated #authScreen {
     </div>
 
     
-<section class="welcome" id="welcome">
-  <h2>Bienvenue sur AI HUB ! 👋</h2>
-  <p>Ton espace intelligent pour réfléchir, créer, développer et explorer de nouvelles possibilités.</p>
 
-  <div class="welcome-actions">
-
-    <button type="button" class="welcome-card"
-      onclick="useWelcomeAction('auto','',false)">
-      <span class="welcome-icon">✦</span>
-      <span class="welcome-card-title">Discuter avec l'IA</span>
-      <span class="welcome-card-desc">Poser une question et obtenir de l'aide</span>
-    </button>
-
-    <button type="button" class="welcome-card"
-      onclick="useWelcomeAction('code','Aide-moi à créer ou corriger du code : ',false)">
-      <span class="welcome-icon">⌘</span>
-      <span class="welcome-card-title">Développer</span>
-      <span class="welcome-card-desc">Créer, comprendre ou corriger du code</span>
-    </button>
-
-    <button type="button" class="welcome-card"
-      onclick="useWelcomeAction('auto','Aide-moi à trouver des idées sur le sujet suivant : ',false)">
-      <span class="welcome-icon">💡</span>
-      <span class="welcome-card-title">Trouver des idées</span>
-      <span class="welcome-card-desc">Imaginer, organiser et créer</span>
-    </button>
-
-    <button type="button" class="welcome-card"
-      onclick="useWelcomeAction('vision','Analyse cette image et explique-moi ce qu’elle contient.',true)">
-      <span class="welcome-icon">▧</span>
-      <span class="welcome-card-title">Analyser une image</span>
-      <span class="welcome-card-desc">Comprendre et interpréter une image</span>
-    </button>
-
+<section class="welcome hub-home" id="welcome">
+  <div class="hub-home-heading">
+    <span class="hub-eyebrow">TON CENTRE DE COMMANDE INTELLIGENT</span>
+    <h2>Que souhaites-tu accomplir ?</h2>
+    <p>Des intelligences artificielles au service de tes projets.</p>
   </div>
+
+  <div class="hub-home-section">
+    <h3><span>01</span> Intelligence</h3>
+    <div class="welcome-actions">
+      <button class="welcome-card" onclick="useWelcomeAction('auto','',false)">
+        <span class="welcome-icon">✦</span>
+        <span class="welcome-card-title">Modèles IA</span>
+        <span class="welcome-card-desc">Choisir un modèle et lui confier une demande</span>
+      </button>
+      <button class="welcome-card" onclick="useWelcomeAction('vision','Analyse cette image et explique-moi ce qu’elle contient.',true)">
+        <span class="welcome-icon">▧</span>
+        <span class="welcome-card-title">Analyse d’image</span>
+        <span class="welcome-card-desc">Comprendre et interpréter une image</span>
+      </button>
+      <div class="welcome-card hub-card-soon">
+        <span class="welcome-icon">⇄</span>
+        <span class="welcome-card-title">Comparateur IA</span>
+        <span class="welcome-card-desc">Comparer plusieurs modèles</span>
+        <span class="hub-soon-label">Bientôt</span>
+      </div>
+      <div class="welcome-card hub-card-soon">
+        <span class="welcome-icon">◷</span>
+        <span class="welcome-card-title">Suivi des quotas</span>
+        <span class="welcome-card-desc">Visualiser les limites et consommations</span>
+        <span class="hub-soon-label">Bientôt</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hub-home-section">
+    <h3><span>02</span> Développement</h3>
+    <div class="welcome-actions">
+      <button class="welcome-card" onclick="openGitHub()">
+        <span class="welcome-icon">⌘</span>
+        <span class="welcome-card-title">Développement GitHub</span>
+        <span class="welcome-card-desc">Analyser et modifier tes applications</span>
+      </button>
+      <button class="welcome-card" onclick="openProjects()">
+        <span class="welcome-icon">▤</span>
+        <span class="welcome-card-title">Mes projets</span>
+        <span class="welcome-card-desc">Centraliser tes espaces de travail</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="hub-home-section">
+    <h3><span>03</span> Automatisation</h3>
+    <div class="welcome-actions">
+      <div class="welcome-card hub-card-soon">
+        <span class="welcome-icon">↗</span>
+        <span class="welcome-card-title">Tâches IA</span>
+        <span class="welcome-card-desc">Confier des missions aux IA</span>
+        <span class="hub-soon-label">Bientôt</span>
+      </div>
+      <div class="welcome-card hub-card-soon">
+        <span class="welcome-icon">⌘</span>
+        <span class="welcome-card-title">Applications connectées</span>
+        <span class="welcome-card-desc">Relier tes services à AI HUB</span>
+        <span class="hub-soon-label">Bientôt</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hub-home-section hub-apps-section">
+    <h3><span>✦</span> Mes applications</h3>
+    <div class="welcome-actions">
+      <button class="welcome-card" onclick="openStoryLab()">
+        <span class="welcome-icon">🎬</span>
+        <span class="welcome-card-title">StoryLab &amp; Avatar Lab</span>
+        <span class="welcome-card-desc">Accéder à tes outils de création</span>
+      </button>
+    </div>
+  </div>
+</section>
+
 </section>
 <section id="projectsView" class="projects-view" style="display:none;">
   <div class="projects-header">
