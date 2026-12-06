@@ -1,8 +1,10 @@
+
 // AI HUB — WORKER SECURISE
-// Auth Firebase (famille) + Proxy OpenRouter + sauvegarde KV
-// Compatible AI Hub site + Menu de la semaine
+// Auth Firebase + Proxy IA multi-fournisseurs + sauvegarde KV
+// GitHub : lecture, écriture simple et commit multi-fichiers
 
 const API_URL = "https://openrouter.ai/api/v1/chat/completions";
+
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
 
@@ -39,7 +41,50 @@ const MODELS = {
   ]
 };
 
-function json(data, status, headers = {}) {
+// ========================================
+// FOURNISSEURS IA — MODE GRATUIT UNIQUEMENT
+// ========================================
+
+const AI_PROVIDERS = {
+  groq: {
+    label: "Groq",
+    endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    keyName: "GROQ_API_KEY",
+    models: [
+      "openai/gpt-oss-120b",
+      "openai/gpt-oss-20b"
+    ]
+  },
+
+  gemini: {
+    label: "Gemini",
+    endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
+    keyName: "GEMINI_API_KEY",
+    models: [
+      "gemini-4-hydrogen"
+    ]
+  },
+
+  openrouter: {
+    label: "OpenRouter",
+    endpoint: API_URL,
+    keyName: "Ai-Hub",
+    models: [
+      "openrouter/free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "google/gemma-4-26b-a4b-it:free",
+      "baidu/ernie-5.5-flash-preview:free",
+      "particle-ai/particle-1:free",
+      "nvidia/nemotron-3.5-super-vl:free"
+    ]
+  }
+};
+
+// ========================================
+// REPONSES JSON
+// ========================================
+
+function json(data, status = 200, headers = {}) {
   return new Response(JSON.stringify(data), {
     status,
     headers: {
@@ -50,8 +95,13 @@ function json(data, status, headers = {}) {
   });
 }
 
+// ========================================
+// CORS
+// ========================================
+
 function allowedOrigins(env) {
   const raw = env.ALLOWED_ORIGINS || env.ALLOWED_ORIGIN || "";
+
   return raw
     .split(",")
     .map((s) => s.trim())
@@ -75,12 +125,18 @@ function corsHeaders(request, env) {
   return {};
 }
 
+// ========================================
+// FIREBASE
+// ========================================
+
 async function lookupFirebase(idToken, apiKey) {
   const response = await fetch(
     FIREBASE_LOOKUP + "?key=" + encodeURIComponent(apiKey),
     {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json"
+      },
       body: JSON.stringify({ idToken })
     }
   );
@@ -89,27 +145,29 @@ async function lookupFirebase(idToken, apiKey) {
 
   const result = await response.json();
   const user = result.users && result.users[0];
+
   return user && user.localId ? user : null;
 }
-
 
 async function authenticate(request, env) {
   const auth = request.headers.get("Authorization") || "";
   const match = auth.match(/^Bearer\s+(.+)$/i);
 
   if (!match) {
-    return { ok: false, status: 401, error: "Connexion requise." };
+    return {
+      ok: false,
+      status: 401,
+      error: "Connexion requise."
+    };
   }
 
   const idToken = match[1];
 
-  // Projet principal AI Hub
   const primaryKey = env.FIREBASE_API_KEY;
 
-  // Autre application
-  const menuKey = env.MENU_FIREBASE_API_KEY || env.FIREBASE_API_KEY_MENU;
+  const menuKey =
+    env.MENU_FIREBASE_API_KEY || env.FIREBASE_API_KEY_MENU;
 
-  // Application O P'tites Mouettes
   const opmKey = env.OPM_FIREBASE_API_KEY;
 
   if (!primaryKey && !menuKey && !opmKey) {
@@ -121,22 +179,29 @@ async function authenticate(request, env) {
   }
 
   try {
-    if (primaryKey) {
-      const user = await lookupFirebase(idToken, primaryKey);
-      if (user) return { ok: true, user };
+    const keys = [
+      ...new Set(
+        [primaryKey, menuKey, opmKey].filter(Boolean)
+      )
+    ];
+
+    for (const key of keys) {
+      const user = await lookupFirebase(idToken, key);
+
+      if (user) {
+        return {
+          ok: true,
+          user
+        };
+      }
     }
 
-    if (menuKey && menuKey !== primaryKey) {
-      const user = await lookupFirebase(idToken, menuKey);
-      if (user) return { ok: true, user };
-    }
+    return {
+      ok: false,
+      status: 401,
+      error: "Session Firebase invalide."
+    };
 
-    if (opmKey && opmKey !== primaryKey && opmKey !== menuKey) {
-      const user = await lookupFirebase(idToken, opmKey);
-      if (user) return { ok: true, user };
-    }
-
-    return { ok: false, status: 401, error: "Session Firebase invalide." };
   } catch {
     return {
       ok: false,
@@ -146,7 +211,1225 @@ async function authenticate(request, env) {
   }
 }
 
-    // Sauvegarde cloud
+// ========================================
+// CONNEXION GITHUB APP
+// ========================================
+
+function base64Url(value) {
+  return btoa(value)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
+}
+
+function base64UrlBytes(bytes) {
+  let binary = "";
+
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+
+  return base64Url(binary);
+}
+
+function joinBytes(...arrays) {
+  const length = arrays.reduce(
+    (sum, item) => sum + item.length,
+    0
+  );
+
+  const result = new Uint8Array(length);
+  let offset = 0;
+
+  for (const item of arrays) {
+    result.set(item, offset);
+    offset += item.length;
+  }
+
+  return result;
+}
+
+function derLength(length) {
+  if (length < 128) {
+    return new Uint8Array([length]);
+  }
+
+  const bytes = [];
+  let value = length;
+
+  while (value > 0) {
+    bytes.unshift(value & 255);
+    value >>= 8;
+  }
+
+  return new Uint8Array([
+    128 | bytes.length,
+    ...bytes
+  ]);
+}
+
+function derBlock(tag, content) {
+  return joinBytes(
+    new Uint8Array([tag]),
+    derLength(content.length),
+    content
+  );
+}
+
+function privateKeyToPkcs8(pem) {
+  const clean = pem
+    .replace(/-----BEGIN RSA PRIVATE KEY-----/g, "")
+    .replace(/-----END RSA PRIVATE KEY-----/g, "")
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s/g, "");
+
+  const binary = atob(clean);
+
+  const pkcs1 = Uint8Array.from(
+    binary,
+    (character) => character.charCodeAt(0)
+  );
+
+  if (pem.includes("BEGIN PRIVATE KEY")) {
+    return pkcs1;
+  }
+
+  const algorithm = new Uint8Array([
+    0x30, 0x0d,
+    0x06, 0x09,
+    0x2a, 0x86, 0x48, 0x86,
+    0xf7, 0x0d, 0x01, 0x01, 0x01,
+    0x05, 0x00
+  ]);
+
+  const version = new Uint8Array([
+    0x02, 0x01, 0x00
+  ]);
+
+  const privateKey = derBlock(0x04, pkcs1);
+
+  return derBlock(
+    0x30,
+    joinBytes(version, algorithm, privateKey)
+  );
+}
+
+async function createGitHubToken(env) {
+  if (
+    !env.GITHUB_APP_ID ||
+    !env.GITHUB_PRIVATE_KEY ||
+    !env.GITHUB_INSTALLATION_ID
+  ) {
+    throw new Error("Configuration GitHub incomplète.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+
+  const header = base64Url(
+    JSON.stringify({
+      alg: "RS256",
+      typ: "JWT"
+    })
+  );
+
+  const payload = base64Url(
+    JSON.stringify({
+      iat: now - 60,
+      exp: now + 540,
+      iss: String(env.GITHUB_APP_ID)
+    })
+  );
+
+  const unsigned = header + "." + payload;
+
+  const keyData = privateKeyToPkcs8(
+    env.GITHUB_PRIVATE_KEY
+  );
+
+  const privateKey = await crypto.subtle.importKey(
+    "pkcs8",
+    keyData,
+    {
+      name: "RSASSA-PKCS1-v1_5",
+      hash: "SHA-256"
+    },
+    false,
+    ["sign"]
+  );
+
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    privateKey,
+    new TextEncoder().encode(unsigned)
+  );
+
+  const jwt =
+    unsigned + "." +
+    base64UrlBytes(new Uint8Array(signature));
+
+  const response = await fetch(
+    "https://api.github.com/app/installations/" +
+    encodeURIComponent(env.GITHUB_INSTALLATION_ID) +
+    "/access_tokens",
+    {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + jwt,
+        Accept: "application/vnd.github+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "AI-HUB"
+      }
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.token) {
+    throw new Error(
+      result.message ||
+      "Impossible de se connecter à GitHub."
+    );
+  }
+
+  return result.token;
+}
+
+// ========================================
+// API GITHUB
+// ========================================
+
+async function githubApi(token, path, options = {}) {
+  const response = await fetch(
+    "https://api.github.com" + path,
+    {
+      ...options,
+      headers: {
+        Accept: "application/vnd.github+json",
+        Authorization: "Bearer " + token,
+        "X-GitHub-Api-Version": "2022-11-28",
+        "User-Agent": "AI-HUB",
+        ...(options.headers || {})
+      }
+    }
+  );
+
+  const raw = await response.text();
+
+  let data;
+
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch {
+    data = { message: raw };
+  }
+
+  return {
+    ok: response.ok,
+    status: response.status,
+    data
+  };
+}
+
+// ========================================
+// DEPOTS AUTORISES
+// ========================================
+
+async function getInstalledRepo(token, requestedRepo) {
+  const allowedRepositories = [
+    "gregory-bot-dot/mon-ia",
+    "gregory-bot-dot/family-hub"
+  ];
+
+  const requested = String(requestedRepo)
+    .trim()
+    .toLowerCase();
+
+  const requestedFullName = requested.includes("/")
+    ? requested
+    : "gregory-bot-dot/" + requested;
+
+  if (!allowedRepositories.includes(requestedFullName)) {
+    throw new Error(
+      "Ce dépôt n'est pas autorisé pour AI HUB."
+    );
+  }
+
+  const result = await githubApi(
+    token,
+    "/installation/repositories?per_page=100"
+  );
+
+  if (!result.ok) {
+    throw new Error(
+      result.data.message ||
+      "Impossible de lire les dépôts GitHub."
+    );
+  }
+
+  const repositories = result.data.repositories || [];
+
+  const repo = repositories.find((item) =>
+    String(item.full_name).toLowerCase() === requestedFullName
+  );
+
+  if (!repo) {
+    throw new Error(
+      "Dépôt absent de l'installation GitHub."
+    );
+  }
+
+  return repo;
+}
+
+// ========================================
+// ENCODAGE UTF-8
+// ========================================
+
+function encodeBase64Utf8(content) {
+  const bytes = new TextEncoder().encode(content);
+  let binary = "";
+
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+
+  return btoa(binary);
+}
+
+// ========================================
+// VERIFICATION SHA FICHIER
+// ========================================
+
+async function verifyGitHubFileSha(
+  token,
+  repoPath,
+  filePath,
+  expectedSha,
+  branch
+) {
+  const encodedPath = filePath
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+
+  const result = await githubApi(
+    token,
+    "/repos/" + repoPath + "/contents/" +
+    encodedPath + "?ref=" + encodeURIComponent(branch)
+  );
+
+  if (!result.ok) {
+    throw new Error(
+      "Impossible de vérifier le fichier sur GitHub."
+    );
+  }
+
+  if (result.data.sha !== expectedSha) {
+    throw new Error(
+      "Le fichier a changé sur GitHub depuis sa lecture. Recharge-le avant de continuer."
+    );
+  }
+
+  return result.data;
+}
+
+// ========================================
+// WORKER PRINCIPAL
+// ========================================
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const cors = corsHeaders(request, env);
+    const origin = request.headers.get("Origin");
+    const list = allowedOrigins(env);
+
+    if (origin && list.length && !list.includes(origin)) {
+      return json(
+        { error: "Origine non autorisée." },
+        403
+      );
+    }
+
+    // OPTIONS CORS
+    if (request.method === "OPTIONS") {
+      if (!origin || !list.length || !list.includes(origin)) {
+        return new Response(null, { status: 403 });
+      }
+
+      return new Response(null, {
+        status: 204,
+        headers: cors
+      });
+    }
+
+    // AUTHENTIFICATION
+    const auth = await authenticate(request, env);
+
+    if (!auth.ok) {
+      return json(
+        { error: auth.error },
+        auth.status,
+        cors
+      );
+    }
+
+    // ========================================
+    // GITHUB
+    // ========================================
+
+    if (url.pathname.startsWith("/github/")) {
+      const isWriteRoute =
+        url.pathname === "/github/write" ||
+        url.pathname === "/github/commit";
+
+      if (
+        (isWriteRoute && request.method !== "POST") ||
+        (!isWriteRoute && request.method !== "GET")
+      ) {
+        return json(
+          { error: "Méthode non autorisée." },
+          405,
+          cors
+        );
+      }
+
+      try {
+        const token = await createGitHubToken(env);
+
+        // LISTE DES DEPOTS
+        if (url.pathname === "/github/repos") {
+          const result = await githubApi(
+            token,
+            "/installation/repositories?per_page=100"
+          );
+
+          if (!result.ok) {
+            return json(
+              {
+                error:
+                  result.data.message || "Erreur GitHub."
+              },
+              result.status,
+              cors
+            );
+          }
+
+          const repositories =
+            (result.data.repositories || []).map((repo) => ({
+              name: repo.name,
+              full_name: repo.full_name,
+              private: repo.private,
+              default_branch: repo.default_branch,
+              html_url: repo.html_url
+            }));
+
+          return json(
+            { success: true, repositories },
+            200,
+            cors
+          );
+        }
+
+        // DEPOT DEMANDE
+        const requestedRepo = url.searchParams.get("repo");
+
+        if (!requestedRepo) {
+          return json(
+            { error: "Nom du dépôt manquant." },
+            400,
+            cors
+          );
+        }
+
+        const repo = await getInstalledRepo(
+          token,
+          requestedRepo
+        );
+
+        const repoPath = repo.full_name
+          .split("/")
+          .map(encodeURIComponent)
+          .join("/");
+
+        // ========================================
+        // ECRITURE SECURISEE D'UN FICHIER
+        // ========================================
+
+        if (url.pathname === "/github/write") {
+          let body;
+
+          try {
+            body = await request.json();
+          } catch {
+            return json(
+              { error: "Données JSON invalides." },
+              400,
+              cors
+            );
+          }
+
+          const filePath = body.path;
+          const expectedSha = body.sha;
+          const content = body.content;
+          const confirmed = body.confirmed;
+          const branch = body.branch;
+
+          if (confirmed !== true) {
+            return json(
+              { error: "Confirmation obligatoire." },
+              403,
+              cors
+            );
+          }
+
+          if (
+            typeof filePath !== "string" ||
+            !filePath ||
+            filePath.startsWith("/") ||
+            filePath.includes("\\") ||
+            filePath.split("/").some(
+              (part) =>
+                !part ||
+                part === "." ||
+                part === ".." ||
+                part.toLowerCase() === ".git"
+            )
+          ) {
+            return json(
+              { error: "Chemin de fichier invalide." },
+              400,
+              cors
+            );
+          }
+
+          if (
+            typeof expectedSha !== "string" ||
+            !/^[a-f0-9]{40}$/i.test(expectedSha)
+          ) {
+            return json(
+              { error: "SHA du fichier invalide." },
+              400,
+              cors
+            );
+          }
+
+          if (
+            typeof content !== "string" ||
+            content.length > 900000
+          ) {
+            return json(
+              { error: "Contenu absent ou trop volumineux." },
+              400,
+              cors
+            );
+          }
+
+          if (branch !== repo.default_branch) {
+            return json(
+              { error: "Branche non autorisée." },
+              403,
+              cors
+            );
+          }
+
+          try {
+            await verifyGitHubFileSha(
+              token,
+              repoPath,
+              filePath,
+              expectedSha,
+              repo.default_branch
+            );
+          } catch (error) {
+            return json(
+              { error: error.message },
+              409,
+              cors
+            );
+          }
+
+          const encodedPath = filePath
+            .split("/")
+            .map(encodeURIComponent)
+            .join("/");
+
+          const result = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/contents/" + encodedPath,
+            {
+              method: "PUT",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                message: "Modification depuis AI HUB",
+                content: encodeBase64Utf8(content),
+                sha: expectedSha,
+                branch: repo.default_branch
+              })
+            }
+          );
+
+          if (!result.ok) {
+            return json(
+              {
+                error:
+                  result.data.message ||
+                  "Écriture GitHub impossible."
+              },
+              result.status,
+              cors
+            );
+          }
+
+          return json(
+            {
+              success: true,
+              message: "Fichier mis à jour sur GitHub.",
+              path: filePath,
+              sha: result.data.content?.sha || null,
+              commit: result.data.commit?.sha || null
+            },
+            200,
+            cors
+          );
+        }
+
+        // ========================================
+        // COMMIT MULTI-FICHIERS ATOMIQUE
+        // ========================================
+
+        if (url.pathname === "/github/commit") {
+          let body;
+
+          try {
+            body = await request.json();
+          } catch {
+            return json(
+              { error: "Données JSON invalides." },
+              400,
+              cors
+            );
+          }
+
+          if (body.confirmed !== true) {
+            return json(
+              { error: "Confirmation utilisateur obligatoire." },
+              400,
+              cors
+            );
+          }
+
+          const branch = repo.default_branch;
+          const baseCommit = body.baseCommit;
+          const changes = body.changes;
+
+          if (body.branch !== branch) {
+            return json(
+              { error: "Branche non autorisée." },
+              400,
+              cors
+            );
+          }
+
+          if (
+            typeof baseCommit !== "string" ||
+            !/^[a-f0-9]{40}$/i.test(baseCommit)
+          ) {
+            return json(
+              { error: "Commit de référence invalide." },
+              400,
+              cors
+            );
+          }
+
+          if (
+            !Array.isArray(changes) ||
+            changes.length < 1 ||
+            changes.length > 30
+          ) {
+            return json(
+              { error: "Nombre de fichiers invalide (1 à 30)." },
+              400,
+              cors
+            );
+          }
+
+          let totalSize = 0;
+          const seenPaths = new Set();
+
+          for (const change of changes) {
+            if (!change || typeof change !== "object") {
+              return json(
+                { error: "Modification de fichier invalide." },
+                400,
+                cors
+              );
+            }
+
+            const path = change.path;
+            const operation = change.operation;
+
+            if (
+              typeof path !== "string" ||
+              !path ||
+              path.length > 500 ||
+              path.startsWith("/") ||
+              path.includes("\\") ||
+              path.includes("\0") ||
+              path.split("/").some(part =>
+                !part ||
+                part === "." ||
+                part === ".." ||
+                part.toLowerCase() === ".git"
+              )
+            ) {
+              return json(
+                { error: "Chemin de fichier interdit." },
+                400,
+                cors
+              );
+            }
+
+            if (seenPaths.has(path)) {
+              return json(
+                { error: "Chemin de fichier dupliqué : " + path },
+                400,
+                cors
+              );
+            }
+
+            seenPaths.add(path);
+
+            if (!["create", "update", "delete"].includes(operation)) {
+              return json(
+                { error: "Opération invalide pour " + path },
+                400,
+                cors
+              );
+            }
+
+            if (
+              operation === "create" ||
+              operation === "update"
+            ) {
+              if (typeof change.content !== "string") {
+                return json(
+                  { error: "Contenu invalide pour " + path },
+                  400,
+                  cors
+                );
+              }
+
+              const size = new TextEncoder()
+                .encode(change.content).length;
+
+              if (size > 250000) {
+                return json(
+                  { error: "Fichier trop volumineux : " + path },
+                  400,
+                  cors
+                );
+              }
+
+              totalSize += size;
+            }
+
+            if (
+              operation === "update" ||
+              operation === "delete"
+            ) {
+              if (
+                typeof change.sha !== "string" ||
+                !/^[a-f0-9]{40}$/i.test(change.sha)
+              ) {
+                return json(
+                  { error: "SHA manquant ou invalide : " + path },
+                  400,
+                  cors
+                );
+              }
+            }
+          }
+
+          if (totalSize > 1200000) {
+            return json(
+              { error: "Volume total des fichiers trop important." },
+              400,
+              cors
+            );
+          }
+
+          // 1. VERIFIER LA BRANCHE
+          const refResult = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/git/ref/heads/" + encodeURIComponent(branch)
+          );
+
+          if (!refResult.ok) {
+            return json(
+              {
+                error: "Impossible de vérifier la branche GitHub.",
+                details: refResult.data
+              },
+              502,
+              cors
+            );
+          }
+
+          if (refResult.data.object.sha !== baseCommit) {
+            return json(
+              {
+                error: "Le projet a changé depuis sa lecture. Recharge les fichiers avant de recommencer.",
+                conflict: true
+              },
+              409,
+              cors
+            );
+          }
+
+          // 2. RECUPERER L'ARBORESCENCE
+          const treeResult = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/git/trees/" + baseCommit + "?recursive=1"
+          );
+
+          if (
+            !treeResult.ok ||
+            !Array.isArray(treeResult.data.tree)
+          ) {
+            return json(
+              { error: "Impossible de vérifier les fichiers actuels." },
+              502,
+              cors
+            );
+          }
+
+          if (treeResult.data.truncated) {
+            return json(
+              {
+                error: "Arborescence GitHub trop volumineuse pour une vérification sûre."
+              },
+              409,
+              cors
+            );
+          }
+
+          const currentFiles = new Map(
+            treeResult.data.tree
+              .filter(item => item.type === "blob")
+              .map(item => [item.path, item.sha])
+          );
+
+          // 3. VERIFIER CHAQUE FICHIER
+          for (const change of changes) {
+            const currentSha = currentFiles.get(change.path);
+
+            if (
+              change.operation === "create" &&
+              currentSha
+            ) {
+              return json(
+                {
+                  error: "Le fichier existe déjà : " + change.path,
+                  conflict: true
+                },
+                409,
+                cors
+              );
+            }
+
+            if (
+              (
+                change.operation === "update" ||
+                change.operation === "delete"
+              ) &&
+              currentSha !== change.sha
+            ) {
+              return json(
+                {
+                  error: "Le fichier a changé depuis sa lecture : " + change.path,
+                  conflict: true
+                },
+                409,
+                cors
+              );
+            }
+          }
+
+          // 4. CONSTRUIRE LE NOUVEL ARBRE
+          const treeEntries = changes.map(change => {
+            if (change.operation === "delete") {
+              return {
+                path: change.path,
+                mode: "100644",
+                type: "blob",
+                sha: null
+              };
+            }
+
+            return {
+              path: change.path,
+              mode: "100644",
+              type: "blob",
+              content: change.content
+            };
+          });
+
+          const newTree = await githubApi(
+            token,
+            "/repos/" + repoPath + "/git/trees",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                base_tree: treeResult.data.sha,
+                tree: treeEntries
+              })
+            }
+          );
+
+          if (!newTree.ok) {
+            return json(
+              {
+                error: "Impossible de préparer le nouvel arbre Git.",
+                details: newTree.data
+              },
+              502,
+              cors
+            );
+          }
+
+          // 5. CREER UN COMMIT UNIQUE
+          const commitResult = await githubApi(
+            token,
+            "/repos/" + repoPath + "/git/commits",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                message: "AI HUB : modification multi-fichiers",
+                tree: newTree.data.sha,
+                parents: [baseCommit]
+              })
+            }
+          );
+
+          if (!commitResult.ok) {
+            return json(
+              {
+                error: "Impossible de créer le commit GitHub.",
+                details: commitResult.data
+              },
+              502,
+              cors
+            );
+          }
+
+          // 6. PUBLIER SANS ECRASER UN CHANGEMENT CONCURRENT
+          const updateRef = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/git/refs/heads/" + encodeURIComponent(branch),
+            {
+              method: "PATCH",
+              headers: {
+                "Content-Type": "application/json"
+              },
+              body: JSON.stringify({
+                sha: commitResult.data.sha,
+                force: false
+              })
+            }
+          );
+
+          if (!updateRef.ok) {
+            return json(
+              {
+                error: "Le commit a été créé mais la branche n'a pas pu être mise à jour. Recharge le projet avant toute nouvelle tentative.",
+                commit: commitResult.data.sha,
+                details: updateRef.data
+              },
+              409,
+              cors
+            );
+          }
+
+          return json(
+            {
+              success: true,
+              repository: repo.full_name,
+              branch,
+              commit: commitResult.data.sha,
+              commitUrl: commitResult.data.html_url,
+              filesChanged: changes.length,
+              message: "Toutes les modifications ont été appliquées dans un seul commit."
+            },
+            200,
+            cors
+          );
+        }
+
+        // ========================================
+        // ARBORESCENCE COMPLETE DU PROJET
+        // ========================================
+
+        if (url.pathname === "/github/project-tree") {
+          const branch = repo.default_branch;
+
+          const refResult = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/git/ref/heads/" + encodeURIComponent(branch)
+          );
+
+          if (!refResult.ok) {
+            return json(
+              { error: "Impossible de récupérer la branche GitHub." },
+              refResult.status,
+              cors
+            );
+          }
+
+          const commitSha = refResult.data.object?.sha;
+
+          if (!commitSha) {
+            return json(
+              { error: "Identifiant du commit introuvable." },
+              500,
+              cors
+            );
+          }
+
+          const treeResult = await githubApi(
+            token,
+            "/repos/" + repoPath +
+            "/git/trees/" + encodeURIComponent(commitSha) +
+            "?recursive=1"
+          );
+
+          if (!treeResult.ok) {
+            return json(
+              { error: "Impossible de lire l'arborescence GitHub." },
+              treeResult.status,
+              cors
+            );
+          }
+
+          if (!Array.isArray(treeResult.data.tree)) {
+            return json(
+              { error: "Arborescence GitHub invalide." },
+              500,
+              cors
+            );
+          }
+
+          const files = treeResult.data.tree
+            .filter(item => item.type === "blob")
+            .map(item => ({
+              path: item.path,
+              name: item.path.split("/").pop(),
+              size: item.size || 0,
+              sha: item.sha
+            }));
+
+          return json(
+            {
+              success: true,
+              repository: repo.full_name,
+              branch,
+              commit: commitSha,
+              truncated: treeResult.data.truncated === true,
+              total: files.length,
+              files
+            },
+            200,
+            cors
+          );
+        }
+
+        // ========================================
+        // CHEMIN DU DOSSIER OU FICHIER
+        // ========================================
+
+        const filePath =
+          url.searchParams.get("path") || "";
+
+        if (
+          filePath.startsWith("/") ||
+          filePath.includes("\\") ||
+          filePath.split("/").some(
+            (part) => part === "." || part === ".."
+          )
+        ) {
+          return json(
+            { error: "Chemin de fichier invalide." },
+            400,
+            cors
+          );
+        }
+
+        const encodedPath = filePath
+          .split("/")
+          .filter(Boolean)
+          .map(encodeURIComponent)
+          .join("/");
+
+        const apiPath =
+          "/repos/" + repoPath + "/contents/" + encodedPath;
+
+        // ========================================
+        // EXPLORATION DES DOSSIERS
+        // ========================================
+
+        if (url.pathname === "/github/tree") {
+          const result = await githubApi(
+            token,
+            apiPath + "?ref=" +
+            encodeURIComponent(repo.default_branch)
+          );
+
+          if (!result.ok) {
+            return json(
+              {
+                error:
+                  result.data.message || "Dossier inaccessible."
+              },
+              result.status,
+              cors
+            );
+          }
+
+          if (!Array.isArray(result.data)) {
+            return json(
+              { error: "Ce chemin n'est pas un dossier." },
+              400,
+              cors
+            );
+          }
+
+          const files = result.data.map((item) => ({
+            name: item.name,
+            path: item.path,
+            type: item.type,
+            size: item.size,
+            html_url: item.html_url
+          }));
+
+          return json(
+            {
+              success: true,
+              repository: repo.full_name,
+              branch: repo.default_branch,
+              path: filePath,
+              files
+            },
+            200,
+            cors
+          );
+        }
+
+        // ========================================
+        // LECTURE DU CONTENU D'UN FICHIER
+        // ========================================
+
+        if (url.pathname === "/github/file") {
+          if (!filePath) {
+            return json(
+              { error: "Chemin du fichier manquant." },
+              400,
+              cors
+            );
+          }
+
+          const result = await githubApi(
+            token,
+            apiPath + "?ref=" +
+            encodeURIComponent(repo.default_branch)
+          );
+
+          if (!result.ok) {
+            return json(
+              {
+                error:
+                  result.data.message || "Fichier inaccessible."
+              },
+              result.status,
+              cors
+            );
+          }
+
+          const file = result.data;
+
+          if (file.type !== "file" || !file.content) {
+            return json(
+              {
+                error: "Fichier non disponible en lecture directe."
+              },
+              400,
+              cors
+            );
+          }
+
+          const binary = atob(
+            file.content.replace(/\s/g, "")
+          );
+
+          const bytes = Uint8Array.from(
+            binary,
+            (character) => character.charCodeAt(0)
+          );
+
+          const content = new TextDecoder().decode(bytes);
+
+          return json(
+            {
+              success: true,
+              repository: repo.full_name,
+              branch: repo.default_branch,
+              name: file.name,
+              path: file.path,
+              size: file.size,
+              sha: file.sha,
+              content
+            },
+            200,
+            cors
+          );
+        }
+
+        return json(
+          { error: "Route GitHub inconnue." },
+          404,
+          cors
+        );
+
+      } catch (error) {
+        return json(
+          {
+            error:
+              error.message ||
+              "Erreur de connexion GitHub."
+          },
+          500,
+          cors
+        );
+      }
+    }
+
+    // ========================================
+    // SAUVEGARDE CLOUD
+    // ========================================
+
     if (url.pathname === "/backup") {
       if (!env.AI_HUB_BACKUP) {
         return json(
@@ -158,6 +1441,7 @@ async function authenticate(request, env) {
 
       if (request.method === "GET") {
         const data = await env.AI_HUB_BACKUP.get("sessions");
+
         return new Response(data || "[]", {
           headers: {
             "Content-Type": "application/json",
@@ -172,7 +1456,11 @@ async function authenticate(request, env) {
           const body = await request.json();
 
           if (body.data === undefined) {
-            return json({ error: "Données manquantes." }, 400, cors);
+            return json(
+              { error: "Données manquantes." },
+              400,
+              cors
+            );
           }
 
           await env.AI_HUB_BACKUP.put(
@@ -182,28 +1470,50 @@ async function authenticate(request, env) {
               : JSON.stringify(body.data)
           );
 
-          return json({ success: true }, 200, cors);
+          return json(
+            { success: true },
+            200,
+            cors
+          );
+
         } catch {
-          return json({ error: "Erreur de sauvegarde." }, 400, cors);
+          return json(
+            { error: "Erreur de sauvegarde." },
+            400,
+            cors
+          );
         }
       }
 
-      return json({ error: "Méthode non autorisée." }, 405, cors);
+      return json(
+        { error: "Méthode non autorisée." },
+        405,
+        cors
+      );
     }
 
-    // Proxy OpenRouter
+    // ========================================
+    // PROXY IA MULTI-FOURNISSEURS
+    // ========================================
+
     if (url.pathname !== "/" || request.method !== "POST") {
-      return json({ error: "Route ou méthode non autorisée." }, 404, cors);
+      return json(
+        { error: "Route ou méthode non autorisée." },
+        404,
+        cors
+      );
     }
 
-    if (!env["Ai-Hub"]) {
-      return json({ error: "Clé OpenRouter absente." }, 500, cors);
-    }
-
-    const length = Number(request.headers.get("Content-Length") || 0);
+    const length = Number(
+      request.headers.get("Content-Length") || 0
+    );
 
     if (length > MAX_BODY_SIZE) {
-      return json({ error: "Requête trop volumineuse." }, 413, cors);
+      return json(
+        { error: "Requête trop volumineuse." },
+        413,
+        cors
+      );
     }
 
     let body;
@@ -211,11 +1521,19 @@ async function authenticate(request, env) {
     try {
       body = await request.json();
     } catch {
-      return json({ error: "JSON invalide." }, 400, cors);
+      return json(
+        { error: "JSON invalide." },
+        400,
+        cors
+      );
     }
 
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
-      return json({ error: "Aucun message reçu." }, 400, cors);
+      return json(
+        { error: "Aucun message reçu." },
+        400,
+        cors
+      );
     }
 
     const recent = body.messages
@@ -223,65 +1541,196 @@ async function authenticate(request, env) {
         (m) =>
           m &&
           ["user", "assistant"].includes(m.role) &&
-          (typeof m.content === "string" ||
-            (Array.isArray(m.content) &&
+          (
+            typeof m.content === "string" ||
+            (
+              Array.isArray(m.content) &&
               m.content.length > 0 &&
               m.content.every(
                 (part) =>
                   part &&
-                  ((part.type === "text" && typeof part.text === "string") ||
-                    (part.type === "image_url" &&
+                  (
+                    (
+                      part.type === "text" &&
+                      typeof part.text === "string"
+                    ) ||
+                    (
+                      part.type === "image_url" &&
                       part.image_url &&
                       typeof part.image_url.url === "string" &&
-                      part.image_url.url.startsWith("data:image/")))
-              )))
+                      part.image_url.url.startsWith("data:image/")
+                    )
+                  )
+              )
+            )
+          )
       )
       .slice(-MAX_MESSAGES);
 
     if (recent.length === 0) {
-      return json({ error: "Messages invalides." }, 400, cors);
+      return json(
+        { error: "Messages invalides." },
+        400,
+        cors
+      );
     }
 
-    const messages = [{ role: "system", content: SYSTEM_PROMPT }, ...recent];
+    const messages = [
+      {
+        role: "system",
+        content: SYSTEM_PROMPT
+      }
+    ];
+
+    if (
+      typeof body.systemPrompt === "string" &&
+      body.systemPrompt.trim().length > 0
+    ) {
+      messages.push({
+        role: "system",
+        content: body.systemPrompt.trim().slice(0, 4000)
+      });
+    }
+
+    messages.push(...recent);
+
+    // ========================================
+    // SELECTION DU FOURNISSEUR ET DU MODELE
+    // ========================================
 
     const mode = MODELS[body.mode] ? body.mode : "auto";
     const stream = body.stream !== false;
 
-    let lastError = "Aucun modèle disponible.";
-
-    for (const model of MODELS[mode]) {
-      try {
-        const upstream = await fetch(API_URL, {
-          method: "POST",
-          headers: {
-            Authorization: "Bearer " + env["Ai-Hub"],
-            "Content-Type": "application/json",
-            "X-Title": "AI HUB"
-          },
-          body: JSON.stringify({ model, messages, stream })
-        });
-
-        if (upstream.ok) {
-          return new Response(upstream.body, {
-            status: 200,
-            headers: {
-              "Content-Type":
-                upstream.headers.get("Content-Type") ||
-                (stream ? "text/event-stream" : "application/json"),
-              "Cache-Control": "no-cache",
-              ...cors
-            }
-          });
-        }
-
-        const error = await upstream.text();
-        lastError =
-          error.slice(0, 500) || "Erreur OpenRouter HTTP " + upstream.status;
-      } catch {
-        lastError = "Connexion à OpenRouter impossible.";
-      }
+    if (
+      body.provider !== undefined &&
+      !Object.prototype.hasOwnProperty.call(
+        AI_PROVIDERS,
+        body.provider
+      )
+    ) {
+      return json(
+        { error: "Fournisseur IA inconnu." },
+        400,
+        cors
+      );
     }
 
-    return json({ error: lastError }, 502, cors);
+    const providerName = body.provider || "openrouter";
+
+    if (providerName === "gemini") {
+      return json(
+        { error: "Gemini sera activé dans une prochaine étape." },
+        400,
+        cors
+      );
+    }
+
+    const provider = AI_PROVIDERS[providerName];
+    const apiKey = env[provider.keyName];
+
+    if (!apiKey) {
+      return json(
+        {
+          error:
+            "Clé API " + provider.label +
+            " absente dans Cloudflare."
+        },
+        503,
+        cors
+      );
+    }
+
+    const requestedModel = body.model;
+
+    if (
+      requestedModel !== undefined &&
+      (
+        typeof requestedModel !== "string" ||
+        !provider.models.includes(requestedModel)
+      )
+    ) {
+      return json(
+        {
+          error:
+            "Modèle non autorisé pour " +
+            provider.label + "."
+        },
+        400,
+        cors
+      );
+    }
+
+    const selectedModel = requestedModel ||
+      (
+        providerName === "openrouter"
+          ? MODELS[mode][0]
+          : provider.models[0]
+      );
+
+    // Un seul modèle est appelé.
+    // Aucun basculement automatique vers un autre modèle.
+
+    try {
+      const headers = {
+        Authorization: "Bearer " + apiKey,
+        "Content-Type": "application/json"
+      };
+
+      if (providerName === "openrouter") {
+        headers["X-Title"] = "AI HUB";
+      }
+
+      const upstream = await fetch(provider.endpoint, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          model: selectedModel,
+          messages,
+          stream
+        })
+      });
+
+      if (!upstream.ok) {
+        const error = await upstream.text();
+
+        return json(
+          {
+            error:
+              error.slice(0, 500) ||
+              "Erreur " + provider.label +
+              " HTTP " + upstream.status,
+            provider: providerName,
+            model: selectedModel,
+            status: upstream.status
+          },
+          upstream.status === 429 ? 429 : 502,
+          cors
+        );
+      }
+
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          "Content-Type":
+            upstream.headers.get("Content-Type") ||
+            (stream ? "text/event-stream" : "application/json"),
+          "Cache-Control": "no-cache",
+          ...cors
+        }
+      });
+
+    } catch {
+      return json(
+        {
+          error:
+            "Connexion à " + provider.label +
+            " impossible.",
+          provider: providerName,
+          model: selectedModel
+        },
+        502,
+        cors
+      );
+    }
   }
 };
