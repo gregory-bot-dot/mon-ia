@@ -1667,8 +1667,8 @@ export default {
           : provider.models[0]
       );
 
-    // Un seul modèle est appelé.
-    // Aucun basculement automatique vers un autre modèle.
+        // Un seul modèle est appelé.
+    // Aucun basculement automatique pour le moment.
 
     try {
       const headers = {
@@ -1684,7 +1684,40 @@ export default {
         method: "POST",
         headers,
         body: JSON.stringify({
-          mod
+          model: selectedModel,
+          messages,
+          stream
+        })
+      });
+
+      if (!upstream.ok) {
+        const error = await upstream.text();
+
+        return json(
+          {
+            error:
+              error.slice(0, 500) ||
+              "Erreur " + provider.label +
+              " HTTP " + upstream.status,
+            provider: providerName,
+            model: selectedModel,
+            status: upstream.status
+          },
+          upstream.status === 429 ? 429 : 502,
+          cors
+        );
+      }
+
+      return new Response(upstream.body, {
+        status: 200,
+        headers: {
+          "Content-Type":
+            upstream.headers.get("Content-Type") ||
+            (stream ? "text/event-stream" : "application/json"),
+          "Cache-Control": "no-cache",
+          ...cors
+        }
+      });
 
     } catch {
       return json(
