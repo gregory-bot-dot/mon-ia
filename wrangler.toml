@@ -1,0 +1,5 @@
+
+name = "ai-hub-proxy"
+main = "worker.js"
+compatibility_date = "2026-12-06"
+keep_vars = true
