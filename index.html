@@ -2333,7 +2333,9 @@ function changeProvider(provider) {
   if (!PROVIDER_MODELS[provider]) return;
 
   currentProvider = provider;
-  currentModel = PROVIDER_MODELS[provider][0].value;
+  currentModel = provider === "auto"
+    ? ""
+    : PROVIDER_MODELS[provider][0].value;
 
   try {
     localStorage.setItem("ai_hub_provider", currentProvider);
