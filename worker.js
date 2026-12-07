@@ -1738,7 +1738,32 @@ export default {
       upstream.status === 408 ||
       upstream.status === 429 ||
       upstream.status >= 500;
+    // Si un modèle OpenRouter spécialisé échoue,
+    // essayer OpenRouter Free avant l'autre fournisseur.
+    if (
+      shouldFallback &&
+      providerName === "openrouter" &&
+      selectedModel !== "openrouter/free" &&
+      !hasImages
+    ) {
+      try {
+        upstream = await callProvider("openrouter", "openrouter/free");
 
+        if (upstream.ok) {
+          activeModel = "openrouter/free";
+        } else {
+          failureStatus = upstream.status;
+          fallbackError =
+            "Secours OpenRouter Free HTTP " +
+            upstream.status + " : " +
+            (await upstream.text()).slice(0, 300);
+        }
+      } catch (error) {
+        fallbackError =
+          error.message || "Connexion à OpenRouter Free impossible.";
+        upstream = null;
+      }
+    }
     if (upstream && !upstream.ok && !shouldFallback) {
       return json(
         {
