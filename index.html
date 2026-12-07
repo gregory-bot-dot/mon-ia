@@ -1290,54 +1290,208 @@ function countDiffLines(oldContent, newContent) {
     removed: oldLines.length - unchanged
   };
 }
-  function makeDiff(path, oldContent, newContent) {
-    const oldLines = oldContent ? oldContent.replace(/\r/g, "").split("\n") : [];
-    const newLines = newContent ? newContent.replace(/\r/g, "").split("\n") : [];
+  
+function makeDiff(path, oldContent, newContent) {
+  const oldLines = oldContent
+    ? oldContent.replace(/\r/g, "").split("\n")
+    : [];
 
-    let prefix = 0;
+  const newLines = newContent
+    ? newContent.replace(/\r/g, "").split("\n")
+    : [];
 
-    while (
-      prefix < oldLines.length &&
-      prefix < newLines.length &&
-      oldLines[prefix] === newLines[prefix]
-    ) {
-      prefix++;
+  const n = oldLines.length;
+  const m = newLines.length;
+  const max = n + m;
+
+  let v = new Map([[1, 0]]);
+  const trace = [];
+  let found = false;
+  let finalD = 0;
+
+  for (let d = 0; d <= max; d++) {
+    trace.push(new Map(v));
+
+    for (let k = -d; k <= d; k += 2) {
+      let x;
+
+      if (
+        k === -d ||
+        (k !== d &&
+          (v.get(k - 1) ?? -1) < (v.get(k + 1) ?? -1))
+      ) {
+        x = v.get(k + 1) || 0;
+      } else {
+        x = (v.get(k - 1) || 0) + 1;
+      }
+
+      let y = x - k;
+
+      while (
+        x < n &&
+        y < m &&
+        oldLines[x] === newLines[y]
+      ) {
+        x++;
+        y++;
+      }
+
+      v.set(k, x);
+
+      if (x >= n && y >= m) {
+        found = true;
+        finalD = d;
+        break;
+      }
     }
 
-    let suffix = 0;
-
-    while (
-      suffix < oldLines.length - prefix &&
-      suffix < newLines.length - prefix &&
-      oldLines[oldLines.length - 1 - suffix] ===
-        newLines[newLines.length - 1 - suffix]
-    ) {
-      suffix++;
-    }
-
-    const oldMiddle = oldLines.slice(prefix, oldLines.length - suffix);
-    const newMiddle = newLines.slice(prefix, newLines.length - suffix);
-
-    let lines = [
-      "--- a/" + path,
-      "+++ b/" + path,
-      "@@ -" + (prefix + 1) + "," + oldMiddle.length +
-        " +" + (prefix + 1) + "," + newMiddle.length + " @@"
-    ];
-
-    lines.push(...oldMiddle.map(line => "-" + line));
-    lines.push(...newMiddle.map(line => "+" + line));
-
-    let diff = lines.join("\n");
-
-    if (diff.length > 30000) {
-      diff = diff.slice(0, 15000) +
-        "\n\n... aperçu du diff raccourci pour l'affichage ...\n\n" +
-        diff.slice(-12000);
-    }
-
-    return diff;
+    if (found) break;
   }
+
+  const operations = [];
+  let x = n;
+  let y = m;
+
+  for (let d = finalD; d > 0; d--) {
+    const previous = trace[d];
+    const k = x - y;
+
+    let previousK;
+
+    if (
+      k === -d ||
+      (k !== d &&
+        (previous.get(k - 1) ?? -1) <
+        (previous.get(k + 1) ?? -1))
+    ) {
+      previousK = k + 1;
+    } else {
+      previousK = k - 1;
+    }
+
+    const previousX = previous.get(previousK) || 0;
+    const previousY = previousX - previousK;
+
+    while (x > previousX && y > previousY) {
+      operations.unshift({
+        type: " ",
+        line: oldLines[x - 1]
+      });
+      x--;
+      y--;
+    }
+
+    if (x === previousX) {
+      operations.unshift({
+        type: "+",
+        line: newLines[y - 1]
+      });
+      y--;
+    } else {
+      operations.unshift({
+        type: "-",
+        line: oldLines[x - 1]
+      });
+      x--;
+    }
+  }
+
+  while (x > 0 && y > 0) {
+    operations.unshift({
+      type: " ",
+      line: oldLines[x - 1]
+    });
+    x--;
+    y--;
+  }
+
+  while (x > 0) {
+    operations.unshift({
+      type: "-",
+      line: oldLines[x - 1]
+    });
+    x--;
+  }
+
+  while (y > 0) {
+    operations.unshift({
+      type: "+",
+      line: newLines[y - 1]
+    });
+    y--;
+  }
+
+  const context = 3;
+  const changes = [];
+
+  operations.forEach((op, index) => {
+    if (op.type !== " ") {
+      changes.push(index);
+    }
+  });
+
+  if (!changes.length) {
+    return "--- a/" + path + "\n+++ b/" + path;
+  }
+
+  const hunks = [];
+
+  changes.forEach(index => {
+    const start = Math.max(0, index - context);
+    const end = Math.min(
+      operations.length,
+      index + context + 1
+    );
+
+    const last = hunks[hunks.length - 1];
+
+    if (last && start <= last.end) {
+      last.end = Math.max(last.end, end);
+    } else {
+      hunks.push({ start, end });
+    }
+  });
+
+  const output = [
+    "--- a/" + path,
+    "+++ b/" + path
+  ];
+
+  hunks.forEach(hunk => {
+    const before = operations.slice(0, hunk.start);
+
+    const oldStart =
+      before.filter(op => op.type !== "+").length + 1;
+
+    const newStart =
+      before.filter(op => op.type !== "-").length + 1;
+
+    const section = operations.slice(
+      hunk.start,
+      hunk.end
+    );
+
+    const oldCount = section.filter(
+      op => op.type !== "+"
+    ).length;
+
+    const newCount = section.filter(
+      op => op.type !== "-"
+    ).length;
+
+    output.push(
+      "@@ -" + oldStart + "," + oldCount +
+      " +" + newStart + "," + newCount + " @@"
+    );
+
+    section.forEach(op => {
+      output.push(op.type + op.line);
+    });
+  });
+
+  return output.join("\n");
+}
+
 
   function validPath(path) {
     return typeof path === "string" &&
