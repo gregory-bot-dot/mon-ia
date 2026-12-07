@@ -1503,7 +1503,14 @@ function makeDiff(path, oldContent, newContent) {
         part === ".." || part === ""
       );
   }
-  function validateJavaScriptSyntax(path, content) {
+    function validateJavaScriptSyntax(path, content) {
+    const lowerPath = path.toLowerCase();
+
+    const isJavaScriptFile = /\.(js|mjs|cjs)$/.test(lowerPath);
+    const isHtmlFile = /\.(html?|xhtml)$/.test(lowerPath);
+
+    if (!isJavaScriptFile && !isHtmlFile) return;
+
     if (
       !window.acorn ||
       typeof window.acorn.parse !== "function"
@@ -1514,27 +1521,6 @@ function makeDiff(path, oldContent, newContent) {
     }
 
     function parseSource(source, sourceType, label) {
-      try {
-        window.acorn.parse(source, {
-          ecmaVersion: "latest",
-          sourceType,
-          allowHashBang: true
-        });
-      } catch (error) {
-        const line = error.loc?.line || "?";
-        const column = typeof error.loc?.column === "number"
-          ? error.loc.column + 1
-          : "?";
-
-        throw new Error(
-          "Syntaxe JavaScript invalide dans " + path +
-          (label ? " (" + label + ")" : "") +
-          ", ligne " + line +
-          ", colonne " + column +
-          " : " + error.message
-        );
-      }
-    }
 
     const lowerPath = path.toLowerCase();
 
