@@ -2333,7 +2333,7 @@ L'extrait find doit être présent une seule fois dans le contenu original.
   lineCounts = countDiffLines(originalContent, content);
 }
 
-const finalChangedLines = lineCounts.added + lineCounts.removed;
+let finalChangedLines = lineCounts.added + lineCounts.removed;
 
 if (finalChangedLines > remainingBudget) {
   throw new Error(
@@ -2341,9 +2341,137 @@ if (finalChangedLines > remainingBudget) {
     finalChangedLines + " lignes)."
   );
 }
-      if (change.operation !== "delete") {
-        validateJavaScriptSyntax(change.path, content);
+
+if (change.operation !== "delete") {
+  try {
+    validateJavaScriptSyntax(change.path, content);
+  } catch (syntaxError) {
+    if (!syntaxError.message.startsWith(
+      "Syntaxe JavaScript invalide dans "
+    )) {
+      throw syntaxError;
+    }
+
+    if (change.operation === "update") {
+      try {
+        validateJavaScriptSyntax(change.path, originalContent);
+      } catch (_) {
+        throw new Error(
+          "Le fichier original contient déjà une erreur de syntaxe. Correction automatique annulée."
+        );
       }
+    }
+
+    resultBox.textContent =
+      "⚙️ Erreur de syntaxe détectée. Correction automatique en cours...";
+
+    const repairPrompt = `
+Tu es un ingénieur JavaScript chargé de réparer une erreur de syntaxe.
+
+DEMANDE INITIALE :
+${request}
+
+FICHIER :
+${change.path}
+
+ERREUR DÉTECTÉE :
+${syntaxError.message}
+
+CONTENU ACTUEL À CORRIGER :
+${content}
+
+RÈGLES :
+- Corrige uniquement l'erreur de syntaxe détectée.
+- Préserve le fonctionnement et le contenu existants.
+- Ne réécris jamais le fichier complet.
+- Utilise au maximum 3 petites modifications.
+- Chaque extrait "find" doit être exact et présent une seule fois.
+- Ne modifie aucune fonctionnalité sans rapport avec l'erreur.
+
+Retourne uniquement ce JSON strict :
+{"edits":[{"find":"extrait exact","replace":"extrait corrigé"}]}
+`;
+
+    let repair;
+
+    try {
+      repair = extractJson(await askAI(
+        repairPrompt,
+        "Réponds uniquement en JSON strict. Aucun Markdown ni explication."
+      ));
+    } catch (_) {
+      throw new Error(
+        "La correction automatique de syntaxe a échoué."
+      );
+    }
+
+    if (
+      !repair ||
+      !Array.isArray(repair.edits) ||
+      repair.edits.length < 1 ||
+      repair.edits.length > 3
+    ) {
+      throw new Error("La correction automatique est invalide.");
+    }
+
+    let repairedContent = content;
+
+    for (const edit of repair.edits) {
+      if (
+        typeof edit.find !== "string" ||
+        !edit.find ||
+        typeof edit.replace !== "string" ||
+        repairedContent.split(edit.find).length - 1 !== 1
+      ) {
+        throw new Error(
+          "Correction refusée : extrait introuvable ou non unique."
+        );
+      }
+
+      repairedContent = repairedContent.replace(
+        edit.find,
+        edit.replace
+      );
+    }
+
+    const repairedCounts = countDiffLines(
+      originalContent,
+      repairedContent
+    );
+
+    const repairedSize =
+      repairedCounts.added + repairedCounts.removed;
+
+    if (repairedSize > remainingBudget) {
+      throw new Error(
+        "Correction refusée : elle dépasserait la limite de 30 lignes."
+      );
+    }
+
+    if (
+      originalContent.includes("<!DOCTYPE html>") &&
+      !repairedContent.includes("<!DOCTYPE html>")
+    ) {
+      throw new Error("Correction refusée : déclaration HTML supprimée.");
+    }
+
+    if (
+      originalContent.includes("</html>") &&
+      !repairedContent.includes("</html>")
+    ) {
+      throw new Error("Correction refusée : fermeture HTML supprimée.");
+    }
+
+    validateJavaScriptSyntax(change.path, repairedContent);
+
+    content = repairedContent;
+    lineCounts = repairedCounts;
+    finalChangedLines = repairedSize;
+
+    resultBox.textContent =
+      "✓ Syntaxe corrigée et vérifiée. Préparation de la proposition...";
+  }
+}
 totalChangedLines += finalChangedLines;
       validatedChanges.push({
         path: change.path,
