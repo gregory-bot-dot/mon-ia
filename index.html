@@ -2211,7 +2211,21 @@ L'extrait find doit être présent une seule fois dans le contenu original.
   if (!content.trim()) {
     throw new Error("La proposition réduite est vide.");
   }
+  if (content.length > 250000) {
+    throw new Error("Fichier réduit trop volumineux.");
+  }
 
+  if (content.length < originalContent.length * 0.75) {
+    throw new Error("Sécurité : la réduction supprimerait trop de contenu.");
+  }
+
+  if (change.path.toLowerCase().endsWith(".json")) {
+    try {
+      JSON.parse(content);
+    } catch (_) {
+      throw new Error("Le JSON réduit est invalide.");
+    }
+  }
   if (
     originalContent.includes("<!DOCTYPE html>") &&
     !content.includes("<!DOCTYPE html>")
