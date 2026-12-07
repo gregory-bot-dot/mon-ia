@@ -3255,7 +3255,16 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
     }
 
     const chat = document.getElementById("chat");
-    const modelUsed = response.headers.get("X-Model-Used") || "";
+    const providerUsed = response.headers.get("X-AI-HUB-Provider") || "";
+const modelName = response.headers.get("X-AI-HUB-Model") ||
+  response.headers.get("X-Model-Used") || "";
+const fallbackUsed = response.headers.get("X-AI-HUB-Fallback") === "true";
+
+const modelUsed = [
+  providerUsed,
+  modelName,
+  fallbackUsed ? "secours activé" : ""
+].filter(Boolean).join(" · ");
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
 
