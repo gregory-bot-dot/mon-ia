@@ -929,7 +929,7 @@ if (selectedProvider === "auto") {
       body: JSON.stringify({
   provider: selectedProvider,
   model: selectedModel,
-  mode: currentMode || "auto",
+  mode: selectedProvider === "auto" ? currentMode || "auto" : (currentMode === "auto" ? "auto" : currentMode),
   messages: [{ role: "user", content: prompt }],
   stream: false
 })
