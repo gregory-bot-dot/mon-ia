@@ -1623,6 +1623,19 @@ if (!existing) {
         change.path;
 
       if (change.operation === "delete") {
+        const lineCounts = countDiffLines(
+  change.existing.content,
+  ""
+);
+
+totalChangedLines += lineCounts.added + lineCounts.removed;
+
+if (totalChangedLines > 30) {
+  throw new Error(
+    "Sécurité : la proposition dépasse la limite de 30 lignes modifiées (" +
+    totalChangedLines + ")."
+  );
+}
         validatedChanges.push({
           path: change.path,
           operation: "delete",
@@ -1959,7 +1972,19 @@ Aucune explication, aucun bloc Markdown.
           "La taille totale des fichiers dépasse la limite autorisée."
         );
       }
+const lineCounts = countDiffLines(
+  originalContent,
+  content
+);
 
+totalChangedLines += lineCounts.added + lineCounts.removed;
+
+if (totalChangedLines > 30) {
+  throw new Error(
+    "Sécurité : la proposition dépasse la limite de 30 lignes modifiées (" +
+    totalChangedLines + ")."
+  );
+}
       validatedChanges.push({
         path: change.path,
         operation: change.operation,
