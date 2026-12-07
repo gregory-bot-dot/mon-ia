@@ -1804,8 +1804,9 @@ export default {
         "X-AI-HUB-Provider": activeProvider,
         "X-AI-HUB-Model": activeModel,
         "X-AI-HUB-Fallback": String(activeProvider !== providerName),
-        ...cors
-          });
+                ...cors
+      }
+    });
   }
 };
 
