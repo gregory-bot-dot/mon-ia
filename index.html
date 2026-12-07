@@ -3065,7 +3065,35 @@ function fileToBase64(file) {
     };
   });
 }
+function resolveAutoSelection(mode) {
+  const routes = {
+    nemotron: {
+      provider: "openrouter",
+      model: "nvidia/nemotron-3-ultra-550b-a55b:free"
+    },
+    gemma: {
+      provider: "openrouter",
+      model: "google/gemma-4-26b-a4b-it:free"
+    },
+    ernie: {
+      provider: "openrouter",
+      model: "baidu/ernie-5.5-flash-preview:free"
+    },
+    code: {
+      provider: "openrouter",
+      model: "particle-ai/particle-1:free"
+    },
+    vision: {
+      provider: "openrouter",
+      model: "nvidia/nemotron-3.5-super-vl:free"
+    }
+  };
 
+  return routes[mode] || {
+    provider: "groq",
+    model: "openai/gpt-oss-120b"
+  };
+}
 async function sendMessage() {
   if (isSending) return;
 
