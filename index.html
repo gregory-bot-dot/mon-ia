@@ -2307,6 +2307,18 @@ function updateProviderModels() {
   providerSelect.value = currentProvider;
   select.innerHTML = "";
 
+  if (currentProvider === "auto") {
+    const option = document.createElement("option");
+    option.value = "";
+    option.textContent = "Modèle choisi selon le mode";
+    select.appendChild(option);
+    select.value = "";
+    select.disabled = true;
+    return;
+  }
+
+  select.disabled = false;
+
   PROVIDER_MODELS[currentProvider].forEach(function(model) {
     const option = document.createElement("option");
     option.value = model.value;
