@@ -1594,6 +1594,96 @@ function makeDiff(path, oldContent, newContent) {
       );
     });
   }
+    // TEST TEMPORAIRE : validation et réparation syntaxique
+  if (request === "/test-syntax-repair") {
+    resultBox.textContent = "🧪 Test de syntaxe en cours...";
+
+    const brokenCode = `
+function testSyntaxError() {
+  const config = { a: 1, b: 2 };
+  return config;
+`;
+
+    let detectedError = null;
+
+    try {
+      validateJavaScriptSyntax("syntax-self-test.js", brokenCode);
+    } catch (error) {
+      detectedError = error;
+    }
+
+    if (
+      !detectedError ||
+      !detectedError.message.startsWith(
+        "Syntaxe JavaScript invalide dans "
+      )
+    ) {
+      resultBox.textContent =
+        "❌ Échec : Acorn n'a pas détecté l'erreur.";
+      return;
+    }
+
+    resultBox.textContent =
+      "✓ Erreur détectée. Test de réparation en cours...";
+
+    try {
+      const repair = extractJson(await askAI(
+        `Corrige uniquement cette erreur de syntaxe JavaScript.
+
+ERREUR :
+${detectedError.message}
+
+CODE :
+${brokenCode}
+
+Retourne uniquement :
+{"edits":[{"find":"extrait exact","replace":"extrait corrigé"}]}`,
+        "Réponds uniquement en JSON strict."
+      ));
+
+      if (
+        !repair ||
+        !Array.isArray(repair.edits) ||
+        repair.edits.length < 1 ||
+        repair.edits.length > 3
+      ) {
+        throw new Error("Réponse de réparation invalide.");
+      }
+
+      let repairedCode = brokenCode;
+
+      for (const edit of repair.edits) {
+        if (
+          typeof edit.find !== "string" ||
+          !edit.find ||
+          typeof edit.replace !== "string" ||
+          repairedCode.split(edit.find).length - 1 !== 1
+        ) {
+          throw new Error("Extrait de réparation invalide.");
+        }
+
+        repairedCode = repairedCode.replace(
+          edit.find,
+          edit.replace
+        );
+      }
+
+      validateJavaScriptSyntax(
+        "syntax-self-test.js",
+        repairedCode
+      );
+
+      resultBox.textContent =
+        "✓ TEST RÉUSSI : erreur détectée et réparation vérifiée. Aucun fichier GitHub modifié.";
+
+    } catch (error) {
+      resultBox.textContent =
+        "⚠️ Détection réussie, mais réparation échouée : " +
+        error.message;
+    }
+
+    return;
+  }
   try {
     // ÉTAPE 1 : LECTURE DU PROJET
     resultBox.textContent = "📚 Lecture de l'ensemble du projet...";
