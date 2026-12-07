@@ -3134,6 +3134,12 @@ async function sendMessage() {
       storedText = "[Image] " + (text || "");
 
     } catch (e) {
+      
+        if (selectedProvider === "auto") {
+    const selection = resolveAutoSelection(requestMode);
+    selectedProvider = selection.provider;
+    selectedModel = selection.model;
+  }
       document.getElementById("welcome").style.display = "none";
       addMessageToUI("Impossible de lire l'image.", "assistant error");
       return;
