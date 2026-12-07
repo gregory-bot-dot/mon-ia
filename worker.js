@@ -1806,5 +1806,5 @@ export default {
         "X-AI-HUB-Fallback": String(activeProvider !== providerName),
         ...cors
       }
-    });
+    };
 
