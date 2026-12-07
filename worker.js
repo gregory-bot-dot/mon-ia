@@ -1829,7 +1829,9 @@ export default {
         "Cache-Control": "no-cache",
         "X-AI-HUB-Provider": activeProvider,
         "X-AI-HUB-Model": activeModel,
-        "X-AI-HUB-Fallback": String(activeProvider !== providerName),
+        "X-AI-HUB-Fallback": String(
+  activeProvider !== providerName || activeModel !== selectedModel
+),
                 ...cors
       }
     });
