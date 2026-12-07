@@ -1257,7 +1257,39 @@ mode: currentMode || "auto",
 
   return answer.trim();
 }
+function countDiffLines(oldContent, newContent) {
+  const oldLines = oldContent
+    ? oldContent.replace(/\r/g, "").split("\n")
+    : [];
 
+  const newLines = newContent
+    ? newContent.replace(/\r/g, "").split("\n")
+    : [];
+
+  let previous = new Uint32Array(newLines.length + 1);
+  let current = new Uint32Array(newLines.length + 1);
+
+  for (let i = oldLines.length - 1; i >= 0; i--) {
+    current[newLines.length] = 0;
+
+    for (let j = newLines.length - 1; j >= 0; j--) {
+      current[j] = oldLines[i] === newLines[j]
+        ? previous[j + 1] + 1
+        : Math.max(previous[j], current[j + 1]);
+    }
+
+    const temp = previous;
+    previous = current;
+    current = temp;
+  }
+
+  const unchanged = previous[0];
+
+  return {
+    added: newLines.length - unchanged,
+    removed: oldLines.length - unchanged
+  };
+}
   function makeDiff(path, oldContent, newContent) {
     const oldLines = oldContent ? oldContent.replace(/\r/g, "").split("\n") : [];
     const newLines = newContent ? newContent.replace(/\r/g, "").split("\n") : [];
