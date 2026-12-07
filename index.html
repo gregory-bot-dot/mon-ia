@@ -1503,7 +1503,93 @@ function makeDiff(path, oldContent, newContent) {
         part === ".." || part === ""
       );
   }
+  function validateJavaScriptSyntax(path, content) {
+    if (
+      !window.acorn ||
+      typeof window.acorn.parse !== "function"
+    ) {
+      throw new Error(
+        "Vérificateur JavaScript indisponible. Recharge AI HUB avant de continuer."
+      );
+    }
 
+    function parseSource(source, sourceType, label) {
+      try {
+        window.acorn.parse(source, {
+          ecmaVersion: "latest",
+          sourceType,
+          allowHashBang: true
+        });
+      } catch (error) {
+        const line = error.loc?.line || "?";
+        const column = typeof error.loc?.column === "number"
+          ? error.loc.column + 1
+          : "?";
+
+        throw new Error(
+          "Syntaxe JavaScript invalide dans " + path +
+          (label ? " (" + label + ")" : "") +
+          ", ligne " + line +
+          ", colonne " + column +
+          " : " + error.message
+        );
+      }
+    }
+
+    const lowerPath = path.toLowerCase();
+
+    if (/\.(js|mjs|cjs)$/.test(lowerPath)) {
+      parseSource(
+        content,
+        lowerPath.endsWith(".cjs") ? "script" : "module",
+        "fichier"
+      );
+      return;
+    }
+
+    if (/\.(html?|xhtml)$/.test(lowerPath)) {
+      if (typeof DOMParser === "undefined") {
+        throw new Error("Analyse HTML indisponible.");
+      }
+
+      const documentHtml = new DOMParser().parseFromString(
+        content,
+        "text/html"
+      );
+
+      const scripts = documentHtml.querySelectorAll("script");
+      let scriptNumber = 0;
+
+      scripts.forEach(script => {
+        if (script.hasAttribute("src")) return;
+
+        const type = (script.getAttribute("type") || "")
+          .trim()
+          .toLowerCase();
+
+        if (
+          type &&
+          ![
+            "module",
+            "text/javascript",
+            "application/javascript",
+            "text/ecmascript",
+            "application/ecmascript"
+          ].includes(type)
+        ) {
+          return;
+        }
+
+        scriptNumber++;
+
+        parseSource(
+          script.textContent || "",
+          type === "module" ? "module" : "script",
+          "script intégré " + scriptNumber
+        );
+      });
+    }
+  }
   try {
     // ÉTAPE 1 : LECTURE DU PROJET
     resultBox.textContent = "📚 Lecture de l'ensemble du projet...";
