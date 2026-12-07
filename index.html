@@ -911,13 +911,24 @@ ${fileContent}
 Explique son fonctionnement, repère les bugs et propose des améliorations.
 Ne modifie aucun fichier.
 `;
+let selectedProvider = currentProvider;
+let selectedModel = currentModel;
 
+if (selectedProvider === "auto") {
+  const detectedMode = currentMode === "auto"
+    ? detectAutoMode("Analyse ce fichier, explique son fonctionnement, repère les bugs et propose des améliorations.")
+    : currentMode;
+
+  const selection = resolveAutoSelection(detectedMode);
+  selectedProvider = selection.provider;
+  selectedModel = selection.model;
+}
     const response = await fetch(PROXY_URL, {
       method: "POST",
       headers: await getAuthHeaders(),
       body: JSON.stringify({
-  provider: currentProvider,
-  model: currentModel,
+  provider: selectedProvider,
+  model: selectedModel,
   mode: currentMode || "auto",
   messages: [{ role: "user", content: prompt }],
   stream: false
