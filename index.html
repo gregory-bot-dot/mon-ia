@@ -2046,8 +2046,15 @@ if (totalChangedLines > 30) {
       diffContent.replaceChildren();
     }
 
-    let added = 0;
-    let removed = 0;
+    let added = validatedChanges.reduce(
+  (total, change) => total + (change.addedLines || 0),
+  0
+);
+
+let removed = validatedChanges.reduce(
+  (total, change) => total + (change.removedLines || 0),
+  0
+);
 
     if (diffContent) {
       fullDiff.replace(/\r/g, "").split("\n").forEach(lineText => {
@@ -2058,11 +2065,9 @@ if (totalChangedLines > 30) {
         line.style.borderRadius = "3px";
 
         if (lineText.startsWith("+") && !lineText.startsWith("+++")) {
-          added++;
           line.style.color = "#86efac";
           line.style.background = "rgba(34,197,94,0.16)";
         } else if (lineText.startsWith("-") && !lineText.startsWith("---")) {
-          removed++;
           line.style.color = "#fca5a5";
           line.style.background = "rgba(239,68,68,0.16)";
         } else if (
