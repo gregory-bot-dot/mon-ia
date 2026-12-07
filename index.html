@@ -2294,7 +2294,9 @@ try {
   ) {
     currentModel = savedModel;
   } else {
-    currentModel = PROVIDER_MODELS[currentProvider][0].value;
+    currentModel = currentProvider === "auto"
+  ? ""
+  : PROVIDER_MODELS[currentProvider][0].value;
   }
 } catch (e) {}
 
