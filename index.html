@@ -529,10 +529,11 @@ body.authenticated #authScreen {
       
 <div class="ai-provider-row">
   <select id="providerSelect" onchange="changeProvider(this.value)">
-    <option value="groq">Groq — Gratuit</option>
-    <option value="openrouter">OpenRouter — Gratuit</option>
-    <option value="gemini" disabled>Gemini — Bientôt</option>
-  </select>
+  <option value="auto">Automatique — Recommandé</option>
+  <option value="groq">Groq — Gratuit</option>
+  <option value="openrouter">OpenRouter — Gratuit</option>
+  <option value="gemini" disabled>Gemini — Bientôt</option>
+</select>
 
   <select id="modelSelect" onchange="changeModel(this.value)">
   </select>
