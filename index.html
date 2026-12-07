@@ -1503,7 +1503,8 @@ function makeDiff(path, oldContent, newContent) {
         part === ".." || part === ""
       );
   }
-    function validateJavaScriptSyntax(path, content) {
+    
+        function validateJavaScriptSyntax(path, content) {
     const lowerPath = path.toLowerCase();
 
     const isJavaScriptFile = /\.(js|mjs|cjs)$/.test(lowerPath);
@@ -1521,10 +1522,29 @@ function makeDiff(path, oldContent, newContent) {
     }
 
     function parseSource(source, sourceType, label) {
+      try {
+        window.acorn.parse(source, {
+          ecmaVersion: "latest",
+          sourceType,
+          allowHashBang: true
+        });
+      } catch (error) {
+        const line = error.loc?.line || "?";
+        const column = typeof error.loc?.column === "number"
+          ? error.loc.column + 1
+          : "?";
 
-    const lowerPath = path.toLowerCase();
+        throw new Error(
+          "Syntaxe JavaScript invalide dans " + path +
+          (label ? " (" + label + ")" : "") +
+          ", ligne " + line +
+          ", colonne " + column +
+          " : " + error.message
+        );
+      }
+    }
 
-    if (/\.(js|mjs|cjs)$/.test(lowerPath)) {
+    if (isJavaScriptFile) {
       parseSource(
         content,
         lowerPath.endsWith(".cjs") ? "script" : "module",
@@ -1533,48 +1553,46 @@ function makeDiff(path, oldContent, newContent) {
       return;
     }
 
-    if (/\.(html?|xhtml)$/.test(lowerPath)) {
-      if (typeof DOMParser === "undefined") {
-        throw new Error("Analyse HTML indisponible.");
+    if (typeof DOMParser === "undefined") {
+      throw new Error("Analyse HTML indisponible.");
+    }
+
+    const documentHtml = new DOMParser().parseFromString(
+      content,
+      "text/html"
+    );
+
+    const scripts = documentHtml.querySelectorAll("script");
+    let scriptNumber = 0;
+
+    scripts.forEach(script => {
+      if (script.hasAttribute("src")) return;
+
+      const type = (script.getAttribute("type") || "")
+        .trim()
+        .toLowerCase();
+
+      if (
+        type &&
+        ![
+          "module",
+          "text/javascript",
+          "application/javascript",
+          "text/ecmascript",
+          "application/ecmascript"
+        ].includes(type)
+      ) {
+        return;
       }
 
-      const documentHtml = new DOMParser().parseFromString(
-        content,
-        "text/html"
+      scriptNumber++;
+
+      parseSource(
+        script.textContent || "",
+        type === "module" ? "module" : "script",
+        "script intégré " + scriptNumber
       );
-
-      const scripts = documentHtml.querySelectorAll("script");
-      let scriptNumber = 0;
-
-      scripts.forEach(script => {
-        if (script.hasAttribute("src")) return;
-
-        const type = (script.getAttribute("type") || "")
-          .trim()
-          .toLowerCase();
-
-        if (
-          type &&
-          ![
-            "module",
-            "text/javascript",
-            "application/javascript",
-            "text/ecmascript",
-            "application/ecmascript"
-          ].includes(type)
-        ) {
-          return;
-        }
-
-        scriptNumber++;
-
-        parseSource(
-          script.textContent || "",
-          type === "module" ? "module" : "script",
-          "script intégré " + scriptNumber
-        );
-      });
-    }
+    });
   }
   try {
     // ÉTAPE 1 : LECTURE DU PROJET
