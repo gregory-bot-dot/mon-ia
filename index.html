@@ -3066,6 +3066,7 @@ function fileToBase64(file) {
   });
 }
 
+
 function detectAutoMode(prompt) {
   const value = String(prompt || "")
     .toLowerCase()
@@ -3073,20 +3074,25 @@ function detectAutoMode(prompt) {
     .replace(/[\u0300-\u036f]/g, "");
 
   const codePattern =
-    /\b(code|coder|programmation|programmer|javascript|typescript|python|html|css|sql|api|worker|github|debug|bug|fonction|script)\b|```|function\s+\w+\s*\(/;
+    /\b(code|coder|programmation|programmer|javascript|typescript|python|html|css|sql|api|worker|github|debug|bug|fonction|script|developper|developpement|corriger|corrige)\b|```|function\s+\w+\s*\(/;
 
   const analysisPattern =
-    /\b(analyse|analyser|comparaison|comparer|strategie|diagnostic|raisonnement|approfondi|avantages|inconvenients|evaluer|evaluation)\b/;
+    /\b(analyse|analyser|comparaison|comparer|strategie|diagnostic|raisonnement|approfondi|avantages|inconvenients|evaluer|evaluation|pourquoi|etudier|examiner|recommandation)\b/;
+
+  const translationPattern =
+    /\b(traduire|traduction|traduis|translate|translation|reformule|reformulation|synthetise|resume|resumer)\b/;
 
   const writingPattern =
-    /\b(redige|rediger|ecris|ecrire|reformule|reformulation|courrier|email|discours|presentation|publication)\b/;
+    /\b(redige|rediger|ecris|ecrire|souhaite|souhaiter|anniversaire|discours|courrier|email|publication|presentation|histoire|poeme|poesie|message)\b/;
 
   if (codePattern.test(value)) return "code";
   if (analysisPattern.test(value)) return "nemotron";
+  if (translationPattern.test(value)) return "ernie";
   if (writingPattern.test(value)) return "gemma";
 
   return "auto";
 }
+
 
 function resolveAutoSelection(mode) {
   const routes = {
