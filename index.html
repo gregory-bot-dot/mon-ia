@@ -1611,6 +1611,7 @@ if (!existing) {
     // ÉTAPE 3 : GÉNÉRATION INDIVIDUELLE DES FICHIERS
     const validatedChanges = [];
     let totalContent = 0;
+    let totalChangedLines = 0;
 
     for (let index = 0; index < plannedChanges.length; index++) {
       const change = plannedChanges[index];
