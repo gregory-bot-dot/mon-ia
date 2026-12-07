@@ -1753,7 +1753,7 @@ export default {
       );
     }
 
-    if (shouldFallback) {
+    if (shouldFallback && (!upstream || !upstream.ok)) {
       if (hasImages && fallbackName === "groq") {
         fallbackError = "Secours Groq ignoré pour une demande contenant des images.";
       } else {
