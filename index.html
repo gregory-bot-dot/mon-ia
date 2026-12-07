@@ -1221,7 +1221,9 @@ async function prepareGitHubModification() {
     method: "POST",
     headers: await getAuthHeaders(),
     body: JSON.stringify({
-      mode: "auto",
+      provider: selectedProvider,
+model: selectedModel,
+mode: currentMode || "auto",
       systemPrompt: systemPrompt,
       messages: [
         { role: "user", content: prompt }
