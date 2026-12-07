@@ -916,10 +916,12 @@ Ne modifie aucun fichier.
       method: "POST",
       headers: await getAuthHeaders(),
       body: JSON.stringify({
-        mode: "auto",
-        messages: [{ role: "user", content: prompt }],
-        stream: false
-      })
+  provider: currentProvider,
+  model: currentModel,
+  mode: currentMode || "auto",
+  messages: [{ role: "user", content: prompt }],
+  stream: false
+})
     });
 
     const result = await response.json();
