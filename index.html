@@ -1837,6 +1837,12 @@ MISSION :
 Ne réécris JAMAIS le fichier complet.
 Propose uniquement les petites modifications nécessaires sous forme d'edits.
 
+BUDGET DE SÉCURITÉ :
+Il reste ${Math.max(0, 30 - totalChangedLines)} lignes modifiables au maximum.
+Le total des ajouts et suppressions doit rester dans ce budget.
+Privilégie une seule amélioration essentielle.
+Si la demande est trop large, réduis son périmètre.
+Ne modifie rien qui ne soit pas indispensable.
 INTERDICTIONS ABSOLUES :
 - NE RETOURNE JAMAIS de diff unifié (---, +++, @@, +, -).
 - NE RETOURNE JAMAIS de bloc Markdown, ni de texte avant/après le JSON.
