@@ -2065,11 +2065,7 @@ Respecte exactement le format demandé.
           let occurrences = content.split(edit.find).length - 1;
 
 if (occurrences !== 1) {
-  totalPatchSize += edit.find.length + edit.replace.length;
-
-          if (totalPatchSize > 35000) {
-            throw new Error("Patch trop volumineux : " + change.path);
-          }
+  
   let correctedEdit = null;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -2135,7 +2131,11 @@ Retourne uniquement :
   edit.find = correctedEdit.find;
   edit.replace = correctedEdit.replace;
 }
+totalPatchSize += edit.find.length + edit.replace.length;
 
+if (totalPatchSize > 35000) {
+  throw new Error("Patch trop volumineux : " + change.path);
+}
 
 
 content = content.replace(edit.find, edit.replace);
