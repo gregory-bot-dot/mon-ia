@@ -1738,6 +1738,14 @@ export default {
       upstream.status === 408 ||
       upstream.status === 429 ||
       upstream.status >= 500;
+          if (shouldFallback && primaryError) {
+      console.error("[AI HUB] Échec du modèle principal :", {
+        provider: providerName,
+        model: selectedModel,
+        status: failureStatus,
+        error: primaryError.slice(0, 500)
+      });
+    }
     // Si un modèle OpenRouter spécialisé échoue,
     // essayer OpenRouter Free avant l'autre fournisseur.
     if (
