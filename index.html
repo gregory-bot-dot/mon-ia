@@ -3065,6 +3065,29 @@ function fileToBase64(file) {
     };
   });
 }
+
+function detectAutoMode(prompt) {
+  const value = String(prompt || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+
+  const codePattern =
+    /\b(code|coder|programmation|programmer|javascript|typescript|python|html|css|sql|api|worker|github|debug|bug|fonction|script)\b|```|function\s+\w+\s*\(/;
+
+  const analysisPattern =
+    /\b(analyse|analyser|comparaison|comparer|strategie|diagnostic|raisonnement|approfondi|avantages|inconvenients|evaluer|evaluation)\b/;
+
+  const writingPattern =
+    /\b(redige|rediger|ecris|ecrire|reformule|reformulation|courrier|email|discours|presentation|publication)\b/;
+
+  if (codePattern.test(value)) return "code";
+  if (analysisPattern.test(value)) return "nemotron";
+  if (writingPattern.test(value)) return "gemma";
+
+  return "auto";
+}
+
 function resolveAutoSelection(mode) {
   const routes = {
     nemotron: {
@@ -3094,6 +3117,7 @@ function resolveAutoSelection(mode) {
     model: "openai/gpt-oss-120b"
   };
 }
+
 async function sendMessage() {
   if (isSending) return;
 
@@ -3141,7 +3165,11 @@ async function sendMessage() {
     }
   }
 if (selectedProvider === "auto") {
-    const selection = resolveAutoSelection(requestMode);
+    const detectedMode = requestMode === "auto"
+      ? detectAutoMode(text)
+      : requestMode;
+
+    const selection = resolveAutoSelection(detectedMode);
     selectedProvider = selection.provider;
     selectedModel = selection.model;
   }
