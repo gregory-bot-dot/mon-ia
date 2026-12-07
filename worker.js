@@ -1667,70 +1667,144 @@ export default {
           : provider.models[0]
       );
 
-        // Un seul modèle est appelé.
-    // Aucun basculement automatique pour le moment.
+        
+    
+    // Basculement automatique entre Groq et OpenRouter.
 
-    try {
+    const fallbackName =
+      providerName === "groq" ? "openrouter" : "groq";
+
+    const fallbackProvider = AI_PROVIDERS[fallbackName];
+
+    const fallbackModel =
+      fallbackName === "openrouter"
+        ? "openrouter/free"
+        : "openai/gpt-oss-120b";
+
+    const hasImages = messages.some((message) =>
+      Array.isArray(message.content) &&
+      message.content.some((part) => part.type === "image_url")
+    );
+
+    async function callProvider(name, model) {
+      const target = AI_PROVIDERS[name];
+      const key = env[target.keyName];
+
+      if (!key) {
+        throw new Error("Clé API " + target.label + " absente.");
+      }
+
       const headers = {
-        Authorization: "Bearer " + apiKey,
+        Authorization: "Bearer " + key,
         "Content-Type": "application/json"
       };
 
-      if (providerName === "openrouter") {
+      if (name === "openrouter") {
         headers["X-Title"] = "AI HUB";
       }
 
-      const upstream = await fetch(provider.endpoint, {
+      return fetch(target.endpoint, {
         method: "POST",
         headers,
         body: JSON.stringify({
-          model: selectedModel,
+          model,
           messages,
           stream
         })
       });
+    }
+
+    let activeProvider = providerName;
+    let activeModel = selectedModel;
+    let upstream = null;
+    let primaryError = "";
+    let fallbackError = "";
+    let failureStatus = 502;
+
+    try {
+      upstream = await callProvider(providerName, selectedModel);
 
       if (!upstream.ok) {
-        const error = await upstream.text();
-
-        return json(
-          {
-            error:
-              error.slice(0, 500) ||
-              "Erreur " + provider.label +
-              " HTTP " + upstream.status,
-            provider: providerName,
-            model: selectedModel,
-            status: upstream.status
-          },
-          upstream.status === 429 ? 429 : 502,
-          cors
-        );
+        failureStatus = upstream.status;
+        primaryError = await upstream.text();
       }
+    } catch (error) {
+      primaryError = error.message || "Connexion au fournisseur principal impossible.";
+    }
 
-      return new Response(upstream.body, {
-        status: 200,
-        headers: {
-          "Content-Type":
-            upstream.headers.get("Content-Type") ||
-            (stream ? "text/event-stream" : "application/json"),
-          "Cache-Control": "no-cache",
-          ...cors
-        }
-      });
+    const shouldFallback =
+      !upstream ||
+      upstream.status === 408 ||
+      upstream.status === 429 ||
+      upstream.status >= 500;
 
-    } catch {
+    if (upstream && !upstream.ok && !shouldFallback) {
       return json(
         {
-          error:
-            "Connexion à " + provider.label +
-            " impossible.",
+          error: primaryError.slice(0, 500) ||
+            "Erreur " + provider.label + " HTTP " + upstream.status,
           provider: providerName,
-          model: selectedModel
+          model: selectedModel,
+          status: upstream.status
         },
         502,
         cors
       );
     }
-  }
-};
+
+    if (shouldFallback) {
+      if (hasImages && fallbackName === "groq") {
+        fallbackError = "Secours Groq ignoré pour une demande contenant des images.";
+      } else {
+        try {
+          upstream = await callProvider(fallbackName, fallbackModel);
+
+          if (upstream.ok) {
+            activeProvider = fallbackName;
+            activeModel = fallbackModel;
+          } else {
+            failureStatus = upstream.status;
+            fallbackError =
+              "Fournisseur de secours HTTP " +
+              upstream.status + " : " +
+              (await upstream.text()).slice(0, 300);
+          }
+        } catch (error) {
+          fallbackError =
+            error.message || "Connexion au fournisseur de secours impossible.";
+          upstream = null;
+        }
+      }
+    }
+
+    if (!upstream || !upstream.ok) {
+      return json(
+        {
+          error:
+            (primaryError || "Erreur du fournisseur principal.") +
+            (fallbackError ? " | " + fallbackError : ""),
+          provider: providerName,
+          model: selectedModel,
+          fallbackAttempted: shouldFallback,
+          status: failureStatus
+        },
+        502,
+        cors
+      );
+    }
+      
+
+    return new Response(upstream.body, {
+      status: 200,
+      headers: {
+        "Content-Type":
+          upstream.headers.get("Content-Type") ||
+          (stream ? "text/event-stream" : "application/json"),
+        "Cache-Control": "no-cache",
+        "X-AI-HUB-Provider": activeProvider,
+        "X-AI-HUB-Model": activeModel,
+        "X-AI-HUB-Fallback": String(activeProvider !== providerName),
+        ...cors
+      }
+    });
+
