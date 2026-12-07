@@ -1641,6 +1641,8 @@ if (totalChangedLines > 30) {
           operation: "delete",
           reason: change.reason,
           content: "",
+          addedLines: lineCounts.added,
+          removedLines: lineCounts.removed,
           sha: change.existing.sha,
           diff: makeDiff(change.path, change.existing.content, "")
         });
@@ -1990,6 +1992,8 @@ if (totalChangedLines > 30) {
         operation: change.operation,
         reason: change.reason,
         content,
+        addedLines: lineCounts.added,
+        removedLines: lineCounts.removed,
         sha: change.operation === "update" ? change.existing.sha : null,
         diff: makeDiff(change.path, originalContent, content)
       });
