@@ -2134,19 +2134,111 @@ Aucune explication, aucun bloc Markdown.
           "La taille totale des fichiers dépasse la limite autorisée."
         );
       }
-const lineCounts = countDiffLines(
+let lineCounts = countDiffLines(
   originalContent,
   content
 );
 
-totalChangedLines += lineCounts.added + lineCounts.removed;
+const remainingBudget = Math.max(0, 30 - totalChangedLines);
+const proposedSize = lineCounts.added + lineCounts.removed;
 
-if (totalChangedLines > 30) {
+if (proposedSize > remainingBudget && change.operation === "update") {
+  resultBox.textContent =
+    "⚠️ Proposition trop importante pour " + change.path +
+    ". Réduction automatique en cours...";
+
+  const reductionPrompt = `
+Tu dois réduire une modification de code trop volumineuse.
+
+DEMANDE INITIALE :
+${request}
+
+FICHIER :
+${change.path}
+
+CONTENU ORIGINAL :
+${originalContent}
+
+PROPOSITION TROP IMPORTANTE :
+${content}
+
+BUDGET MAXIMUM :
+${remainingBudget} lignes modifiées au total (ajouts + suppressions).
+
+Propose une seule modification essentielle et minimale.
+Ne réécris jamais le fichier complet.
+Conserve toutes les fonctionnalités sans rapport avec la demande.
+
+Retourne uniquement ce JSON strict :
+{"edits":[{"find":"extrait exact","replace":"extrait modifié"}]}
+
+L'extrait find doit être présent une seule fois dans le contenu original.
+`;
+
+  let reduced;
+
+  try {
+    const answer = await askAI(
+      reductionPrompt,
+      "Réponds uniquement en JSON strict avec un seul edit. Aucun Markdown ni explication."
+    );
+    reduced = extractJson(answer);
+  } catch (_) {
+    throw new Error("La réduction automatique de la proposition a échoué.");
+  }
+
+  if (
+    !reduced ||
+    !Array.isArray(reduced.edits) ||
+    reduced.edits.length !== 1
+  ) {
+    throw new Error("La réduction automatique n'a pas produit un patch valide.");
+  }
+
+  const edit = reduced.edits[0];
+
+  if (
+    typeof edit.find !== "string" ||
+    !edit.find ||
+    typeof edit.replace !== "string" ||
+    originalContent.split(edit.find).length - 1 !== 1
+  ) {
+    throw new Error("Le patch réduit est invalide ou non unique.");
+  }
+
+  content = originalContent.replace(edit.find, edit.replace);
+
+  if (!content.trim()) {
+    throw new Error("La proposition réduite est vide.");
+  }
+
+  if (
+    originalContent.includes("<!DOCTYPE html>") &&
+    !content.includes("<!DOCTYPE html>")
+  ) {
+    throw new Error("Sécurité : déclaration HTML supprimée.");
+  }
+
+  if (
+    originalContent.includes("</html>") &&
+    !content.includes("</html>")
+  ) {
+    throw new Error("Sécurité : fermeture HTML supprimée.");
+  }
+
+  lineCounts = countDiffLines(originalContent, content);
+}
+
+const finalChangedLines = lineCounts.added + lineCounts.removed;
+
+if (finalChangedLines > remainingBudget) {
   throw new Error(
-    "Sécurité : la proposition dépasse la limite de 30 lignes modifiées (" +
-    totalChangedLines + ")."
+    "Sécurité : même après réduction automatique, la proposition dépasse le budget autorisé (" +
+    finalChangedLines + " lignes)."
   );
 }
+
+totalChangedLines += finalChangedLines;
       validatedChanges.push({
         path: change.path,
         operation: change.operation,
