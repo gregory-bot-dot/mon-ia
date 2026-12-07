@@ -2060,15 +2060,16 @@ Respecte exactement le format demandé.
             throw new Error("Modification invalide dans " + change.path);
           }
 
-          totalPatchSize += edit.find.length + edit.replace.length;
-
-          if (totalPatchSize > 35000) {
-            throw new Error("Patch trop volumineux : " + change.path);
-          }
+          
 
           let occurrences = content.split(edit.find).length - 1;
 
 if (occurrences !== 1) {
+  totalPatchSize += edit.find.length + edit.replace.length;
+
+          if (totalPatchSize > 35000) {
+            throw new Error("Patch trop volumineux : " + change.path);
+          }
   let correctedEdit = null;
 
   for (let attempt = 0; attempt < 2; attempt++) {
