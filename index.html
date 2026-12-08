@@ -1631,11 +1631,28 @@ function makeDiff(path, oldContent, newContent) {
         remaining
       );
 
-      const excerpt = content.length <= limit
-        ? content
-        : content.slice(0, Math.floor(limit * 0.7)) +
-          "\n\n[... extrait omis ...]\n\n" +
-          content.slice(-Math.floor(limit * 0.3));
+      
+      let excerpt = "";
+
+      if (limit > 0) {
+        if (content.length <= limit) {
+          excerpt = content;
+        } else if (limit <= 40) {
+          excerpt = content.slice(0, limit);
+        } else {
+          const available = limit - 30;
+          const headLength = Math.ceil(available * 0.7);
+          const tailLength = available - headLength;
+
+          excerpt =
+            content.slice(0, headLength) +
+            "\n\n[... extrait omis ...]\n\n" +
+            (tailLength > 0
+              ? content.slice(-tailLength)
+              : "");
+        }
+      }
+
 
       contextLength += excerpt.length;
 
