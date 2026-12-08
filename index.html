@@ -1503,7 +1503,93 @@ function makeDiff(path, oldContent, newContent) {
         part === ".." || part === ""
       );
   }
-    
+    function buildJavaScriptFunctionIndex(path, content) {
+  if (!window.acorn) return [];
+
+  const sources = [];
+  const isHtml = /\.(html?|xhtml)$/i.test(path);
+
+  if (isHtml) {
+    const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+    let match;
+
+    while ((match = scriptRegex.exec(content)) !== null) {
+      if (/\bsrc\s*=/.test(match[1])) continue;
+      if (/\btype\s*=\s*["'](?:application\/json|importmap)/i.test(match[1])) continue;
+      sources.push(match[2]);
+    }
+  } else if (/\.(js|mjs|cjs)$/i.test(path)) {
+    sources.push(content);
+  } else {
+    return [];
+  }
+
+  const functions = [];
+
+  for (const source of sources) {
+    try {
+      const ast = window.acorn.parse(source, {
+        ecmaVersion: "latest",
+        sourceType: "module",
+        allowHashBang: true
+      });
+
+      function walk(node, parent) {
+        if (!node || typeof node !== "object") return;
+
+        let name = null;
+
+        if (node.type === "FunctionDeclaration" && node.id) {
+          name = node.id.name;
+        } else if (
+          node.type === "VariableDeclarator" &&
+          node.init &&
+          ["FunctionExpression", "ArrowFunctionExpression"].includes(node.init.type)
+        ) {
+          name = node.id.name || null;
+          if (name) {
+            functions.push({
+              name,
+              code: source.slice(node.start, node.end)
+            });
+          }
+        } else if (
+          node.type === "MethodDefinition" &&
+          node.key
+        ) {
+          name = node.key.name || null;
+        }
+
+        if (name && node.type !== "VariableDeclarator") {
+          functions.push({
+            name,
+            code: source.slice(node.start, node.end)
+          });
+        }
+
+        for (const key of Object.keys(node)) {
+          const value = node[key];
+
+          if (Array.isArray(value)) {
+            value.forEach(child => {
+              if (child && typeof child.type === "string") {
+                walk(child, node);
+              }
+            });
+          } else if (value && typeof value.type === "string") {
+            walk(value, node);
+          }
+        }
+      }
+
+      walk(ast, null);
+    } catch (_) {
+      // Un script invalide est ignoré ; la validation syntaxique reste séparée.
+    }
+  }
+
+  return functions.slice(0, 100);
+}
         function validateJavaScriptSyntax(path, content) {
     const lowerPath = path.toLowerCase();
 
