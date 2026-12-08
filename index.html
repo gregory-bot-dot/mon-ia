@@ -2018,16 +2018,19 @@ if (change.operation === "update") {
     originalContent
   );
 
-  if (functionIndex.length > 0) {
-    try {
-      const catalog = functionIndex.map((fn, id) => ({
-        id,
-        name: fn.name,
-        preview: fn.code.slice(0, 100)
-      }));
+  
+if (functionIndex.length > 0) {
+  let selectedIds = [];
 
-      const selectionAnswer = await askAI(
-        `Identifie les fonctions utiles pour cette demande.
+  try {
+    const catalog = functionIndex.map((fn, id) => ({
+      id,
+      name: fn.name,
+      preview: fn.code.slice(0, 100)
+    }));
+
+    const selectionAnswer = await askAI(
+      `Identifie les fonctions utiles pour cette demande.
 
 DEMANDE :
 ${request}
@@ -2042,38 +2045,62 @@ Règles :
 - Sélectionne au maximum 3 fonctions.
 - Choisis uniquement les fonctions réellement utiles.
 - Si aucune fonction ne convient, retourne {"ids":[]}.`,
-        "Réponds uniquement en JSON strict avec une propriété ids contenant des identifiants numériques."
-      );
+      "Réponds uniquement en JSON strict avec une propriété ids contenant des identifiants numériques."
+    );
 
-      const selection = extractJson(selectionAnswer);
+    const selection = extractJson(selectionAnswer);
 
-      if (Array.isArray(selection?.ids)) {
-        const selectedFunctions = [...new Set(
-          selection.ids.filter(id =>
+    if (Array.isArray(selection?.ids)) {
+      selectedIds = [...new Set(
+        selection.ids
+          .map(Number)
+          .filter(id =>
             Number.isInteger(id) &&
             id >= 0 &&
             id < functionIndex.length
           )
-        )].slice(0, 3);
-
-        const snippets = selectedFunctions.map(id => ({
-          name: functionIndex[id].name,
-          code: functionIndex[id].code
-        }));
-
-        const selectedContext = JSON.stringify(snippets);
-
-        if (selectedContext.length <= 12000) {
-          targetedFunctionContext = selectedContext;
-        }
-      }
-    } catch (error) {
-      console.warn(
-        "Sélection des fonctions indisponible :",
-        error
-      );
+      )].slice(0, 3);
     }
+  } catch (error) {
+    console.warn(
+      "Sélection des fonctions indisponible :",
+      error
+    );
   }
+
+  // Sélection locale de secours si l'IA ne renvoie aucun identifiant.
+  if (selectedIds.length === 0) {
+    selectedIds = functionIndex
+      .map((fn, id) => ({ fn, id }))
+      .filter(item =>
+        /(message|assistant|text|render|display|chat|content)/i.test(
+          item.fn.name
+        )
+      )
+      .slice(0, 3)
+      .map(item => item.id);
+  }
+
+  const snippets = selectedIds.map(id => ({
+    name: functionIndex[id].name,
+    code: functionIndex[id].code
+  }));
+
+  // Réduire le nombre de fonctions si le contexte est trop volumineux.
+  while (
+    snippets.length > 1 &&
+    JSON.stringify(snippets).length > 12000
+  ) {
+    snippets.pop();
+  }
+
+  const selectedContext = JSON.stringify(snippets);
+
+  if (snippets.length > 0 && selectedContext.length <= 12000) {
+    targetedFunctionContext = selectedContext;
+  }
+}
+
 
   const patchPrompt = `
 
