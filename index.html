@@ -2009,8 +2009,74 @@ if (totalChangedLines > 30) {
       let content = "";
 
       // MODIFICATION : appliquer uniquement des changements ciblés.
-      if (change.operation === "update") {
-        const patchPrompt = `
+      
+if (change.operation === "update") {
+  let targetedFunctionContext = "";
+
+  const functionIndex = buildJavaScriptFunctionIndex(
+    change.path,
+    originalContent
+  );
+
+  if (functionIndex.length > 0) {
+    try {
+      const catalog = functionIndex.map((fn, id) => ({
+        id,
+        name: fn.name,
+        preview: fn.code.slice(0, 100)
+      }));
+
+      const selectionAnswer = await askAI(
+        `Identifie les fonctions utiles pour cette demande.
+
+DEMANDE :
+${request}
+
+CATALOGUE DES FONCTIONS :
+${JSON.stringify(catalog)}
+
+Retourne uniquement ce JSON :
+{"ids":[0,1]}
+
+Règles :
+- Sélectionne au maximum 3 fonctions.
+- Choisis uniquement les fonctions réellement utiles.
+- Si aucune fonction ne convient, retourne {"ids":[]}.`,
+        "Réponds uniquement en JSON strict avec une propriété ids contenant des identifiants numériques."
+      );
+
+      const selection = extractJson(selectionAnswer);
+
+      if (Array.isArray(selection?.ids)) {
+        const selectedFunctions = [...new Set(
+          selection.ids.filter(id =>
+            Number.isInteger(id) &&
+            id >= 0 &&
+            id < functionIndex.length
+          )
+        )].slice(0, 3);
+
+        const snippets = selectedFunctions.map(id => ({
+          name: functionIndex[id].name,
+          code: functionIndex[id].code
+        }));
+
+        const selectedContext = JSON.stringify(snippets);
+
+        if (selectedContext.length <= 12000) {
+          targetedFunctionContext = selectedContext;
+        }
+      }
+    } catch (error) {
+      console.warn(
+        "Sélection des fonctions indisponible :",
+        error
+      );
+    }
+  }
+
+  const patchPrompt = `
+
 Tu es un ingénieur logiciel senior.
 
 DÉPÔT : ${project.repository}
@@ -2023,12 +2089,16 @@ ${change.path}
 RAISON :
 ${change.reason}
 
-EXTRAIT DU FICHIER ORIGINAL (maximum 8 000 caractères) :
-${originalContent.length <= 8000
-  ? originalContent
-  : originalContent.slice(0, 4000) +
-    "\n\n[... partie centrale omise ...]\n\n" +
-    originalContent.slice(-4000)}
+
+FONCTIONS CIBLÉES DU FICHIER (code exact extrait de l'original) :
+${targetedFunctionContext || (
+  originalContent.length <= 8000
+    ? originalContent
+    : originalContent.slice(0, 4000) +
+      "\n\n[... partie centrale omise ...]\n\n" +
+      originalContent.slice(-4000)
+)}
+
 
 AUTRES FICHIERS DU PROJET :
 ${JSON.stringify(projectContext.map(file => ({
