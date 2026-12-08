@@ -1613,34 +1613,39 @@ function makeDiff(path, oldContent, newContent) {
       project.files.map(file => [file.path, file])
     );
 
-    // Préparer un contexte plus complet pour l'analyse.
-let contextLength = 0;
-const MAX_ANALYSIS_CONTEXT = 120000;
+    
+    // Préparer un contexte léger pour l'analyse initiale.
+    let contextLength = 0;
+    const MAX_ANALYSIS_CONTEXT = 18000;
+    const MAX_FILE_ANALYSIS_CHARS = 600;
 
-const projectContext = project.files.map(file => {
-  const content = file.content || "";
-  const remaining = Math.max(
-    0,
-    MAX_ANALYSIS_CONTEXT - contextLength
-  );
+    const projectContext = project.files.map(file => {
+      const content = file.content || "";
+      const remaining = Math.max(
+        0,
+        MAX_ANALYSIS_CONTEXT - contextLength
+      );
 
-  // Transmettre les fichiers jusqu'à 100 000 caractères
-  // en intégralité afin que l'IA puisse voir les fonctions.
-  const excerpt = content.length <= 100000
-    ? content
-    : content.slice(0, 7000) +
-      "\n\n[... partie centrale non transmise ...]\n\n" +
-      content.slice(-3000);
+      const limit = Math.min(
+        MAX_FILE_ANALYSIS_CHARS,
+        remaining
+      );
 
-  const usable = excerpt.slice(0, remaining);
-  contextLength += usable.length;
+      const excerpt = content.length <= limit
+        ? content
+        : content.slice(0, Math.floor(limit * 0.7)) +
+          "\n\n[... extrait omis ...]\n\n" +
+          content.slice(-Math.floor(limit * 0.3));
 
-  return {
-    path: file.path,
-    size: content.length,
-    content: usable
-  };
-});
+      contextLength += excerpt.length;
+
+      return {
+        path: file.path,
+        size: content.length,
+        content: excerpt
+      };
+    });
+
 
     // ÉTAPE 2 : ANALYSE ET PLAN
     resultBox.textContent =
