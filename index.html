@@ -2204,10 +2204,21 @@ async function getValidPatch(prompt, path) {
   let json;
 
   try {
+    
+  try {
     json = extractJson(answer);
-  } catch (_) {
-    throw new Error("JSON_INVALID");
+  } catch (error) {
+    const received = String(answer || "").trim();
+
+    throw new Error(
+      "JSON_INVALID — réponse reçue : " +
+      (received
+        ? received.slice(0, 600)
+        : "[réponse vide]") +
+      " | Détail : " + error.message
+    );
   }
+
 
   if (!json || !Array.isArray(json.edits)) {
     throw new Error("JSON_INVALID");
@@ -2236,7 +2247,7 @@ try {
   // On ne relance que pour un problème de format.
   if (
     err.message !== "DIFF_FORMAT" &&
-    err.message !== "JSON_INVALID"
+        !err.message.startsWith("JSON_INVALID")
   ) {
     throw err;
   }
