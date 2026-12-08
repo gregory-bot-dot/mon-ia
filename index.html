@@ -1937,8 +1937,12 @@ ${change.path}
 RAISON :
 ${change.reason}
 
-CONTENU ORIGINAL COMPLET :
-${originalContent}
+EXTRAIT DU FICHIER ORIGINAL (maximum 8 000 caractères) :
+${originalContent.length <= 8000
+  ? originalContent
+  : originalContent.slice(0, 4000) +
+    "\n\n[... partie centrale omise ...]\n\n" +
+    originalContent.slice(-4000)}
 
 AUTRES FICHIERS DU PROJET :
 ${JSON.stringify(projectContext.map(file => ({
