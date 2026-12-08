@@ -565,8 +565,22 @@ export default {
       });
     }
 
-    // AUTHENTIFICATION
-    const auth = await authenticate(request, env);
+        // AUTHENTIFICATION
+    const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
+    let auth;
+
+    if (isFamilyHubRoute) {
+      const expected = env.FAMILY_HUB_SERVICE_TOKEN;
+      const supplied = request.headers.get("Authorization") || "";
+      if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405, cors);
+      if (!expected || supplied !== "Bearer " + expected) {
+        return json({ error: "Accès Family Hub refusé." }, 401, cors);
+      }
+      url.pathname = "/";
+      auth = { ok: true };
+    } else {
+      auth = await authenticate(request, env);
+    }
 
     if (!auth.ok) {
       return json(
