@@ -1543,6 +1543,47 @@ export default {
       );
     }
 
+    if (isFamilyHubRoute) {
+      if (
+        typeof body.question !== "string" ||
+        !body.question.trim()
+      ) {
+        return json({ error: "Question manquante." }, 400, cors);
+      }
+
+      if (
+        !body.familyContext ||
+        typeof body.familyContext !== "object" ||
+        Array.isArray(body.familyContext)
+      ) {
+        return json({ error: "Contexte familial invalide." }, 400, cors);
+      }
+
+      const contextText = JSON.stringify(body.familyContext);
+
+      if (contextText.length > 30000) {
+        return json({ error: "Contexte familial trop volumineux." }, 413, cors);
+      }
+
+      body.messages = [{
+        role: "user",
+        content:
+          "QUESTION : " + body.question.trim() +
+          "\n\nDONNÉES FAMILIALES : " + contextText
+      }];
+
+      body.systemPrompt =
+        "Tu es l'assistant familial intelligent de Family Hub. " +
+        "Tu analyses les données familiales transmises, sans rien inventer. " +
+        "Tu es organisé, chaleureux, naturel et méthodique. " +
+        "Tu peux anticiper les besoins et proposer des solutions concrètes. " +
+        "Tu ne réalises jamais une action : tu proposes et attends toujours " +
+        "la validation explicite de l'utilisateur.";
+
+      body.stream = false;
+      body.mode = "auto";
+    }
+
     if (!Array.isArray(body.messages) || body.messages.length === 0) {
       return json(
         { error: "Aucun message reçu." },
