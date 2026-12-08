@@ -1980,6 +1980,10 @@ RÈGLES :
 - Chaque find doit correspondre EXACTEMENT à un seul passage original.
 - Extrait suffisamment long pour être unique (≥ 2 lignes si possible).
 - Ne modifie que ce qui est nécessaire à la demande.
+- Travaille uniquement à partir du contenu fourni.
+- Chaque extrait find doit être présent exactement dans le contenu fourni.
+- Si la zone à modifier n'est pas visible dans l'extrait, retourne {"edits": []}.
+- Ne tente jamais de reconstituer du code absent.
 - Conserve intégralement les fonctionnalités sans rapport.
 - Maximum 20 edits.
 - Si aucune modification n'est possible sans casser le fichier, retourne : {"edits": []}
