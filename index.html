@@ -1588,7 +1588,17 @@ function makeDiff(path, oldContent, newContent) {
     }
   }
 
-  return functions.slice(0, 250);
+  
+const priorityFunctions = functions.filter(fn =>
+  /(message|assistant|text|render|display|chat|content)/i.test(fn.name)
+);
+
+const otherFunctions = functions.filter(fn =>
+  !priorityFunctions.includes(fn)
+);
+
+return [...priorityFunctions, ...otherFunctions].slice(0, 250);
+
 }
         function validateJavaScriptSyntax(path, content) {
     const lowerPath = path.toLowerCase();
