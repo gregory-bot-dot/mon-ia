@@ -3876,7 +3876,7 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
 
   saveSessions();
 
-  const loadingDiv = addMessageToUI("Réflexion...", "assistant");
+  const loadingDiv = addMessageToUI("Analyse du projet en cours...", "assistant");
   const messagesToSend = history
   .map(({ role, content }) => ({ role, content }))
   .concat([
