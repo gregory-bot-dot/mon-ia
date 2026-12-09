@@ -1588,6 +1588,13 @@ body.systemPrompt =
   "Pour les événements à venir, utilise assistantView.upcomingEvents et affiche occurrenceDate comme date de l'événement. " +
   "Ne recalcule jamais les récurrences à partir de la date initiale des événements. " +
   "Pour les courses en attente, utilise assistantView.pendingShopping. " +
+  "Pour les demandes d'organisation et de préparation, croise les tâches, les événements et les courses. " +
+"Pour « cette semaine », considère la période du lundi au dimanche de la semaine contenant assistantView.today. " +
+"Repère les tâches à effectuer avant chaque événement et les éventuels préparatifs nécessaires. " +
+"Utilise uniquement les tâches et événements présents dans assistantView pour les échéances. " +
+"Utilise pendingShopping pour identifier les courses déjà prévues. " +
+"Présente séparément les préparatifs identifiés, les courses existantes et les suggestions éventuelles. " +
+"Ne présente jamais une suggestion comme une tâche ou une course déjà enregistrée. " +
   "N'affiche jamais un événement passé dans les prochaines échéances. " +
   "La date du jour est assistantView.today. " +
 
