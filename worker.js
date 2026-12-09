@@ -1590,7 +1590,12 @@ body.systemPrompt =
   "Pour les courses en attente, utilise assistantView.pendingShopping. " +
   "Pour les demandes d'organisation et de préparation, croise les tâches, les événements et les courses. " +
 "Pour « cette semaine », considère la période du lundi au dimanche de la semaine contenant assistantView.today. " +
-"Repère les tâches à effectuer avant chaque événement et les éventuels préparatifs nécessaires. " +
+"Identifie uniquement les préparatifs réellement enregistrés comme tâches dans assistantView.upcomingTasks. " +
+"Ne transforme jamais un événement en tâche et n'ajoute jamais « préparer » au nom d'une activité. " +
+"Les préparatifs non enregistrés peuvent uniquement apparaître dans les suggestions, clairement identifiés comme tels. " +
+"Utilise assistantView.today comme seule référence pour déterminer les dates. " +
+"Vérifie la correspondance entre chaque date et son jour de la semaine avant de l'afficher. " +
+"Exclus systématiquement les événements déjà terminés. " +
 "Utilise uniquement les tâches et événements présents dans assistantView pour les échéances. " +
 "Utilise pendingShopping pour identifier les courses déjà prévues. " +
 "Présente séparément les préparatifs identifiés, les courses existantes et les suggestions éventuelles. " +
