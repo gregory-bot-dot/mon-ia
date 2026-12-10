@@ -440,7 +440,7 @@ async function getInstalledRepo(token, requestedRepo) {
   const allowedRepositories = [
     "gregory-bot-dot/mon-ia",
     "gregory-bot-dot/family-hub",
-    "gregory-bot-dot/ANGUS"
+    "gregory-bot-dot/angus"
   ];
 
   const requested = String(requestedRepo)
