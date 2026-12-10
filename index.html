@@ -3014,66 +3014,6 @@ async function testGitHubReadFile() {
   }
 }
 
-(function () {
-  function initializeLogin() {
-    const form = document.getElementById("loginForm");
-    const button = document.getElementById("loginButton");
-    const error = document.getElementById("authError");
-
-    if (!form || !button || !error) {
-      console.error("AI HUB : formulaire de connexion introuvable.");
-      return;
-    }
-
-    form.addEventListener("submit", async function (e) {
-      e.preventDefault();
-
-      button.disabled = true;
-      button.textContent = "Connexion...";
-      error.textContent = "";
-
-      try {
-        if (!window.firebase || !firebase.apps.length) {
-          throw new Error("Firebase n'est pas chargé. Recharge la page.");
-        }
-
-        const auth = firebase.auth();
-        const email = document.getElementById("loginEmail").value.trim();
-        const password = document.getElementById("loginPassword").value;
-
-        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
-        await auth.signInWithEmailAndPassword(email, password);
-
-      } catch (err) {
-        console.error("Erreur de connexion AI HUB :", err);
-
-        error.textContent =
-          (err.code ? err.code + " — " : "") +
-          (err.message || "Erreur de connexion inconnue.");
-
-      } finally {
-        button.disabled = false;
-        button.textContent = "Se connecter";
-      }
-    });
-
-    firebase.auth().onAuthStateChanged(function (user) {
-      if (user) {
-        document.body.classList.add("authenticated");
-        initializeApp();
-      } else {
-        document.body.classList.remove("authenticated");
-      }
-    });
-  }
-
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", initializeLogin);
-  } else {
-    initializeLogin();
-  }
-})();
-
 
 function openStoryLab() {
   if (!STORYLAB_URL) {
