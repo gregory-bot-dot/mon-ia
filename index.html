@@ -3013,41 +3013,67 @@ async function testGitHubReadFile() {
     alert("❌ Erreur : " + error.message);
   }
 }
-document.getElementById("loginForm").addEventListener("submit", async function(e) {
-  e.preventDefault();
 
-  const button = document.getElementById("loginButton");
-  const error = document.getElementById("authError");
+(function () {
+  function initializeLogin() {
+    const form = document.getElementById("loginForm");
+    const button = document.getElementById("loginButton");
+    const error = document.getElementById("authError");
 
-  button.disabled = true;
-  button.textContent = "Connexion...";
-  error.textContent = "";
+    if (!form || !button || !error) {
+      console.error("AI HUB : formulaire de connexion introuvable.");
+      return;
+    }
 
-  try {
-    const email = document.getElementById("loginEmail").value.trim();
-    const password = document.getElementById("loginPassword").value;
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
 
-    await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
-    await auth.signInWithEmailAndPassword(email, password);
+      button.disabled = true;
+      button.textContent = "Connexion...";
+      error.textContent = "";
 
-  } catch (err) {
-    console.error("Erreur Firebase :", err);
-    error.textContent = "Erreur Firebase : " + err.code + " — " + err.message;
+      try {
+        if (!window.firebase || !firebase.apps.length) {
+          throw new Error("Firebase n'est pas chargé. Recharge la page.");
+        }
 
-  } finally {
-    button.disabled = false;
-    button.textContent = "Se connecter";
+        const auth = firebase.auth();
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+
+        await auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        await auth.signInWithEmailAndPassword(email, password);
+
+      } catch (err) {
+        console.error("Erreur de connexion AI HUB :", err);
+
+        error.textContent =
+          (err.code ? err.code + " — " : "") +
+          (err.message || "Erreur de connexion inconnue.");
+
+      } finally {
+        button.disabled = false;
+        button.textContent = "Se connecter";
+      }
+    });
+
+    firebase.auth().onAuthStateChanged(function (user) {
+      if (user) {
+        document.body.classList.add("authenticated");
+        initializeApp();
+      } else {
+        document.body.classList.remove("authenticated");
+      }
+    });
   }
-});
 
-auth.onAuthStateChanged(function(user) {
-  if (user) {
-    document.body.classList.add("authenticated");
-    initializeApp();
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", initializeLogin);
   } else {
-    document.body.classList.remove("authenticated");
+    initializeLogin();
   }
-});
+}
+
 
 function openStoryLab() {
   if (!STORYLAB_URL) {
