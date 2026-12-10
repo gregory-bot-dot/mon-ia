@@ -4271,5 +4271,72 @@ function initializeApp() {
   }
 }
 </script>
+<script>
+(function () {
+  const form = document.getElementById("loginForm");
+  const button = document.getElementById("loginButton");
+  const error = document.getElementById("authError");
+
+  if (!form || !button || !error) {
+    console.error("AI HUB : formulaire introuvable.");
+    return;
+  }
+
+  try {
+    if (!window.firebase) {
+      throw new Error("Firebase ne s'est pas chargé.");
+    }
+
+    const config = {
+      apiKey: "AIzaSyBoQx6QYbwOY6flVMEdPx4fp_7hWb40NDg",
+      authDomain: "ai-hub-security-5c5a2.firebaseapp.com",
+      projectId: "ai-hub-security-5c5a2",
+      storageBucket: "ai-hub-security-5c5a2.firebasestorage.app",
+      messagingSenderId: "1009066593944",
+      appId: "1:1009066593944:web:01df0dd204fe5a2c0acaed"
+    };
+
+    if (!firebase.apps.length) {
+      firebase.initializeApp(config);
+    }
+
+    const loginAuth = firebase.auth();
+
+    form.addEventListener("submit", async function (e) {
+      e.preventDefault();
+      button.disabled = true;
+      button.textContent = "Connexion...";
+      error.textContent = "";
+
+      try {
+        const email = document.getElementById("loginEmail").value.trim();
+        const password = document.getElementById("loginPassword").value;
+
+        await loginAuth.setPersistence(firebase.auth.Auth.Persistence.LOCAL);
+        await loginAuth.signInWithEmailAndPassword(email, password);
+      } catch (err) {
+        error.textContent = (err.code ? err.code + " — " : "") + err.message;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Se connecter";
+      }
+    });
+
+    loginAuth.onAuthStateChanged(function (user) {
+      if (user) {
+        document.body.classList.add("authenticated");
+        if (typeof initializeApp === "function") {
+          initializeApp();
+        }
+      } else {
+        document.body.classList.remove("authenticated");
+      }
+    });
+
+  } catch (err) {
+    error.textContent = err.message;
+  }
+})();
+</script>
 </body>
 </html>
