@@ -439,7 +439,7 @@ async function githubApi(token, path, options = {}) {
 async function getInstalledRepo(token, requestedRepo) {
   const allowedRepositories = [
     "gregory-bot-dot/mon-ia",
-    "gregory-bot-dot/family-hub"
+    "gregory-bot-dot/family-hub",
     "gregory-bot-dot/ANGUS"
   ];
 
