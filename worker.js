@@ -602,10 +602,7 @@ export default {
         return json({ error: "Méthode non autorisée." }, 405, cors);
       }
 
-      if (!env.GROQ_API_KEY) {
-        return json({ error: "Clé Groq absente dans Cloudflare." }, 503, cors);
-      }
-
+      let meta = null;
       try {
         const body = await request.json();
         const videoUrl = String(body.url || "").trim();
@@ -644,22 +641,35 @@ export default {
         }
 
         const tikwmResult = await tikwmResponse.json();
-        const audioUrl = tikwmResult.data && tikwmResult.data.music;
+        const video = tikwmResult.data || {};
+        meta = {
+          title: String(video.title || "").trim(),
+          author: video.author && video.author.unique_id ? video.author.unique_id : "",
+          cover_url: video.cover || "",
+          video_url: video.hdplay || video.play || "",
+          audio_url: video.music || "",
+          source: "tikwm"
+        };
+        const audioUrl = video.music;
         if (tikwmResult.code !== 0 || !audioUrl) {
           return json({
+            meta,
             error: tikwmResult.msg || "Aucune piste audio disponible pour cette vidéo."
           }, 502, cors);
+        }
+        if (!env.GROQ_API_KEY) {
+          return json({ meta, error: "Clé Groq absente dans Cloudflare." }, 503, cors);
         }
 
         let audioParsed;
         try {
           audioParsed = new URL(audioUrl);
         } catch {
-          return json({ error: "Lien audio fourni par TikWM invalide." }, 502, cors);
+          return json({ meta, error: "Lien audio fourni par TikWM invalide." }, 502, cors);
         }
 
         if (audioParsed.protocol !== "https:") {
-          return json({ error: "La source audio n’est pas sécurisée." }, 502, cors);
+          return json({ meta, error: "La source audio n’est pas sécurisée." }, 502, cors);
         }
 
         const audioResponse = await fetch(audioParsed.toString(), {
@@ -667,17 +677,17 @@ export default {
         });
 
         if (!audioResponse.ok) {
-          return json({ error: "Téléchargement de l’audio TikTok impossible." }, 502, cors);
+          return json({ meta, error: "Téléchargement de l’audio TikTok impossible." }, 502, cors);
         }
 
         const declaredSize = Number(audioResponse.headers.get("content-length") || 0);
         if (declaredSize > 25 * 1024 * 1024) {
-          return json({ error: "Le fichier audio dépasse la limite gratuite de 25 Mo." }, 413, cors);
+          return json({ meta, error: "Le fichier audio dépasse la limite gratuite de 25 Mo." }, 413, cors);
         }
 
         const audioBytes = await audioResponse.arrayBuffer();
         if (!audioBytes.byteLength) {
-          return json({ error: "La piste audio TikTok est vide." }, 502, cors);
+          return json({ meta, error: "La piste audio TikTok est vide." }, 502, cors);
         }
         if (audioBytes.byteLength > 25 * 1024 * 1024) {
           return json({ error: "Le fichier audio dépasse la limite gratuite de 25 Mo." }, 413, cors);
@@ -724,10 +734,12 @@ export default {
           const detail = await groqResponse.text();
           if (groqResponse.status === 429) {
             return json({
+              meta,
               error: "Limite gratuite Groq atteinte. Réessaie lorsque le quota sera réinitialisé."
             }, 429, cors);
           }
           return json({
+            meta,
             error: groqResponse.status === 401
               ? "La clé Groq configurée dans Cloudflare est refusée."
               : "Groq n’a pas pu transcrire cette piste audio.",
@@ -737,6 +749,7 @@ export default {
 
         const transcription = await groqResponse.json();
         return json({
+          meta,
           text: String(transcription.text || "").trim(),
           language: "fr",
           model: "whisper-large-v3-turbo",
@@ -744,6 +757,7 @@ export default {
         }, 200, cors);
       } catch (error) {
         return json({
+          ...(meta ? { meta } : {}),
           error: error.message || "Transcription audio impossible."
         }, 502, cors);
       }
