@@ -626,21 +626,55 @@ export default {
         tikwmForm.set("url", videoUrl);
         tikwmForm.set("hd", "1");
 
-        const tikwmResponse = await fetch("https://www.tikwm.com/api/", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-            "User-Agent": "Mozilla/5.0"
-          },
-          body: tikwmForm.toString()
-        });
+        let tikwmResponse = null;
+        let tikwmResult = null;
+        let tikwmRateLimited = false;
 
-        if (!tikwmResponse.ok) {
+        // TikWM limite les appels rapprochés : attendre puis réessayer
+        // uniquement lorsque le fournisseur signale explicitement cette limite.
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (attempt > 0) {
+            await new Promise(resolve =>
+              setTimeout(resolve, attempt === 1 ? 1500 : 2500)
+            );
+          }
+
+          tikwmResponse = await fetch("https://www.tikwm.com/api/", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/x-www-form-urlencoded",
+              "Accept": "application/json",
+              "User-Agent": "Mozilla/5.0"
+            },
+            body: tikwmForm.toString()
+          });
+
+          try {
+            tikwmResult = await tikwmResponse.clone().json();
+          } catch {
+            tikwmResult = {};
+          }
+
+          const tikwmMessage = String(
+            tikwmResult.msg || tikwmResult.message || ""
+          );
+          tikwmRateLimited =
+            tikwmResponse.status === 429 ||
+            /free api limit|rate.?limit|too many requests/i.test(tikwmMessage);
+
+          if (!tikwmRateLimited || attempt === 2) break;
+        }
+
+        if (!tikwmResponse || !tikwmResponse.ok && !tikwmRateLimited) {
           return json({ error: "TikWM est momentanément indisponible." }, 502, cors);
         }
 
-        const tikwmResult = await tikwmResponse.json();
+        if (tikwmRateLimited) {
+          return json({
+            error: "TikWM limite temporairement les demandes. Trois tentatives espacées ont été effectuées. Attends 20 à 30 secondes puis réessaie."
+          }, 429, cors);
+        }
+
         const video = tikwmResult.data || {};
         meta = {
           title: String(video.title || "").trim(),
