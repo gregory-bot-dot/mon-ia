@@ -594,6 +594,161 @@ export default {
     // ========================================
     // RECUPERATION SECURISEE DES METADONNEES TIKTOK
     // ========================================
+    // ========================================
+    // TRANSCRIPTION AUDIO TIKTOK — GROQ WHISPER
+    // ========================================
+    if (url.pathname === "/tiktok/transcribe") {
+      if (request.method !== "POST") {
+        return json({ error: "Méthode non autorisée." }, 405, cors);
+      }
+
+      if (!env.GROQ_API_KEY) {
+        return json({ error: "Clé Groq absente dans Cloudflare." }, 503, cors);
+      }
+
+      try {
+        const body = await request.json();
+        const videoUrl = String(body.url || "").trim();
+        let parsed;
+
+        try {
+          parsed = new URL(videoUrl);
+        } catch {
+          return json({ error: "Lien TikTok invalide." }, 400, cors);
+        }
+
+        const host = parsed.hostname.toLowerCase();
+        if (
+          !["tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "m.tiktok.com"].includes(host) ||
+          !/^https?:$/.test(parsed.protocol)
+        ) {
+          return json({ error: "Seuls les liens TikTok sont acceptés." }, 400, cors);
+        }
+
+        const tikwmForm = new URLSearchParams();
+        tikwmForm.set("url", videoUrl);
+        tikwmForm.set("hd", "1");
+
+        const tikwmResponse = await fetch("https://www.tikwm.com/api/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0"
+          },
+          body: tikwmForm.toString()
+        });
+
+        if (!tikwmResponse.ok) {
+          return json({ error: "TikWM est momentanément indisponible." }, 502, cors);
+        }
+
+        const tikwmResult = await tikwmResponse.json();
+        const audioUrl = tikwmResult.data && tikwmResult.data.music;
+        if (tikwmResult.code !== 0 || !audioUrl) {
+          return json({
+            error: tikwmResult.msg || "Aucune piste audio disponible pour cette vidéo."
+          }, 502, cors);
+        }
+
+        let audioParsed;
+        try {
+          audioParsed = new URL(audioUrl);
+        } catch {
+          return json({ error: "Lien audio fourni par TikWM invalide." }, 502, cors);
+        }
+
+        if (audioParsed.protocol !== "https:") {
+          return json({ error: "La source audio n’est pas sécurisée." }, 502, cors);
+        }
+
+        const audioResponse = await fetch(audioParsed.toString(), {
+          headers: { "User-Agent": "Mozilla/5.0" }
+        });
+
+        if (!audioResponse.ok) {
+          return json({ error: "Téléchargement de l’audio TikTok impossible." }, 502, cors);
+        }
+
+        const declaredSize = Number(audioResponse.headers.get("content-length") || 0);
+        if (declaredSize > 25 * 1024 * 1024) {
+          return json({ error: "Le fichier audio dépasse la limite gratuite de 25 Mo." }, 413, cors);
+        }
+
+        const audioBytes = await audioResponse.arrayBuffer();
+        if (!audioBytes.byteLength) {
+          return json({ error: "La piste audio TikTok est vide." }, 502, cors);
+        }
+        if (audioBytes.byteLength > 25 * 1024 * 1024) {
+          return json({ error: "Le fichier audio dépasse la limite gratuite de 25 Mo." }, 413, cors);
+        }
+
+        const path = audioParsed.pathname.toLowerCase();
+        const extension = (path.match(/\.(mp3|m4a|mp4|mpeg|mpga|ogg|wav|webm|flac)$/) || [])[1] || "mp3";
+        const mimeTypes = {
+          mp3: "audio/mpeg",
+          m4a: "audio/mp4",
+          mp4: "audio/mp4",
+          mpeg: "audio/mpeg",
+          mpga: "audio/mpeg",
+          ogg: "audio/ogg",
+          wav: "audio/wav",
+          webm: "audio/webm",
+          flac: "audio/flac"
+        };
+
+        const groqForm = new FormData();
+        groqForm.append(
+          "file",
+          new Blob([audioBytes], {
+            type: mimeTypes[extension] || "audio/mpeg"
+          }),
+          "tiktok-audio." + extension
+        );
+        groqForm.append("model", "whisper-large-v3-turbo");
+        groqForm.append("language", "fr");
+        groqForm.append("response_format", "json");
+
+        const groqResponse = await fetch(
+          "https://api.groq.com/openai/v1/audio/transcriptions",
+          {
+            method: "POST",
+            headers: {
+              Authorization: "Bearer " + env.GROQ_API_KEY
+            },
+            body: groqForm
+          }
+        );
+
+        if (!groqResponse.ok) {
+          const detail = await groqResponse.text();
+          if (groqResponse.status === 429) {
+            return json({
+              error: "Limite gratuite Groq atteinte. Réessaie lorsque le quota sera réinitialisé."
+            }, 429, cors);
+          }
+          return json({
+            error: groqResponse.status === 401
+              ? "La clé Groq configurée dans Cloudflare est refusée."
+              : "Groq n’a pas pu transcrire cette piste audio.",
+            detail: detail.slice(0, 300)
+          }, 502, cors);
+        }
+
+        const transcription = await groqResponse.json();
+        return json({
+          text: String(transcription.text || "").trim(),
+          language: "fr",
+          model: "whisper-large-v3-turbo",
+          source: "groq"
+        }, 200, cors);
+      } catch (error) {
+        return json({
+          error: error.message || "Transcription audio impossible."
+        }, 502, cors);
+      }
+    }
+
     if (url.pathname === "/tiktok/oembed") {
       if (request.method !== "POST") {
         return json({ error: "Méthode non autorisée." }, 405, cors);
