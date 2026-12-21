@@ -592,6 +592,57 @@ export default {
     }
 
     // ========================================
+    // RECUPERATION SECURISEE DES METADONNEES TIKTOK
+    // ========================================
+    if (url.pathname === "/tiktok/oembed") {
+      if (request.method !== "POST") {
+        return json({ error: "Méthode non autorisée." }, 405, cors);
+      }
+
+      try {
+        const body = await request.json();
+        const videoUrl = String(body.url || "").trim();
+        let parsed;
+
+        try {
+          parsed = new URL(videoUrl);
+        } catch {
+          return json({ error: "Lien TikTok invalide." }, 400, cors);
+        }
+
+        const host = parsed.hostname.toLowerCase();
+        if (
+          !["tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"].includes(host) ||
+          !/^https?:$/.test(parsed.protocol)
+        ) {
+          return json({ error: "Seuls les liens TikTok sont acceptés." }, 400, cors);
+        }
+
+        const upstream = await fetch(
+          "https://www.tiktok.com/oembed?url=" + encodeURIComponent(videoUrl),
+          { headers: { "Accept": "application/json" } }
+        );
+
+        if (!upstream.ok) {
+          return json(
+            { error: "TikTok ne fournit pas les métadonnées (HTTP " + upstream.status + ")." },
+            502,
+            cors
+          );
+        }
+
+        const metadata = await upstream.json();
+        return json(metadata, 200, cors);
+      } catch (error) {
+        return json(
+          { error: error.message || "Récupération TikTok impossible." },
+          502,
+          cors
+        );
+      }
+    }
+
+    // ========================================
     // GITHUB
     // ========================================
 
