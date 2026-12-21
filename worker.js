@@ -612,27 +612,54 @@ export default {
 
         const host = parsed.hostname.toLowerCase();
         if (
-          !["tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"].includes(host) ||
+          !["tiktok.com", "www.tiktok.com", "vm.tiktok.com", "vt.tiktok.com", "m.tiktok.com"].includes(host) ||
           !/^https?:$/.test(parsed.protocol)
         ) {
           return json({ error: "Seuls les liens TikTok sont acceptés." }, 400, cors);
         }
 
-        const upstream = await fetch(
-          "https://www.tiktok.com/oembed?url=" + encodeURIComponent(videoUrl),
-          { headers: { "Accept": "application/json" } }
-        );
+        // TikWM est utilisé sans clé API ni abonnement.
+        // Seule l'URL publique de la vidéo est transmise à ce service tiers.
+        const form = new URLSearchParams();
+        form.set("url", videoUrl);
+        form.set("hd", "1");
+
+        const upstream = await fetch("https://www.tikwm.com/api/", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0"
+          },
+          body: form.toString()
+        });
 
         if (!upstream.ok) {
           return json(
-            { error: "TikTok ne fournit pas les métadonnées (HTTP " + upstream.status + ")." },
+            { error: "Le service gratuit TikWM est indisponible (HTTP " + upstream.status + ")." },
             502,
             cors
           );
         }
 
-        const metadata = await upstream.json();
-        return json(metadata, 200, cors);
+        const result = await upstream.json();
+        if (result.code !== 0 || !result.data) {
+          return json(
+            { error: result.msg || "TikWM ne parvient pas à récupérer cette vidéo." },
+            502,
+            cors
+          );
+        }
+
+        const video = result.data;
+        return json({
+          title: String(video.title || "").trim(),
+          author: video.author && video.author.unique_id ? video.author.unique_id : "",
+          cover_url: video.cover || "",
+          video_url: video.hdplay || video.play || "",
+          audio_url: video.music || "",
+          source: "tikwm"
+        }, 200, cors);
       } catch (error) {
         return json(
           { error: error.message || "Récupération TikTok impossible." },
