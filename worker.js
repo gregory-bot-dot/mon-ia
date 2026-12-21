@@ -2076,15 +2076,42 @@ body.systemPrompt =
         headers["X-Title"] = "AI HUB";
       }
 
-      return fetch(target.endpoint, {
-        method: "POST",
-        headers,
-        body: JSON.stringify({
-          model,
-          messages,
-          stream
-        })
+      const payload = JSON.stringify({
+        model,
+        messages,
+        stream
       });
+
+      // Les réponses complètes (non-streaming) sont bornées dans le temps,
+      // corps compris, afin de déclencher le fournisseur de secours si ça bloque.
+      if (stream) {
+        return fetch(target.endpoint, {
+          method: "POST",
+          headers,
+          body: payload
+        });
+      }
+
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 25000);
+
+      try {
+        const response = await fetch(target.endpoint, {
+          method: "POST",
+          headers,
+          body: payload,
+          signal: controller.signal
+        });
+        const responseText = await response.text();
+
+        return new Response(responseText, {
+          status: response.status,
+          statusText: response.statusText,
+          headers: response.headers
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
     }
 
     let activeProvider = providerName;
