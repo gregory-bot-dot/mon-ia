@@ -676,8 +676,17 @@ export default {
         }
 
         const video = tikwmResult.data || {};
+        const captionParts = [
+          video.title,
+          video.desc,
+          video.description,
+          video.caption,
+          video.text
+        ].filter(value => typeof value === "string" && value.trim());
+        const caption = [...new Set(captionParts.map(value => value.trim()))].join("\n");
         meta = {
           title: String(video.title || "").trim(),
+          caption,
           author: video.author && video.author.unique_id ? video.author.unique_id : "",
           cover_url: video.cover || "",
           video_url: video.hdplay || video.play || "",
