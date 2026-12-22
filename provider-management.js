@@ -6,9 +6,9 @@ function reply(data, status, cors) {
 }
 const CATALOG = {
   groq: { name: "Groq", endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] },
+    testModel: "openai/gpt-oss-20b", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] },
   openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+    testModel: "openrouter/free", models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
       "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
       "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] }
 };
@@ -25,6 +25,19 @@ async function encryptCredential(value, secret) {
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
   return toBase64(iv) + ":" + toBase64(new Uint8Array(encrypted));
 }
+
+function fromBase64(value) {
+  return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+}
+async function decryptCredential(value, secret) {
+  const [ivText, encryptedText] = String(value || "").split(":");
+  if (!ivText || !encryptedText || !secret || secret.length < 32) throw new Error("credential_unavailable");
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["decrypt"]);
+  const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: fromBase64(ivText) }, key, fromBase64(encryptedText));
+  return new TextDecoder().decode(clear);
+}
+
 async function seedProvider(db, providerId, provider) {
   await db.prepare("INSERT OR IGNORE INTO ai_providers (id,name,status,endpoint,protocol,created_at,updated_at) VALUES (?,?, 'active', ?, 'openai-chat-completions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
     .bind(providerId, provider.name, provider.endpoint).run();
@@ -76,6 +89,37 @@ export async function handleProviderManagement(request, env, auth, cors) {
       return reply({success:true,provider:{id,name,endpoint,models}},201,cors);
     } catch { return reply({error:"Création du fournisseur impossible."},500,cors); }
   }
+  const testMatch = url.pathname.match(/^\/api\/v1\/providers\/credentials\/([^/]+)\/test$/);
+  if (request.method === "POST" && testMatch) {
+    const credentialId = testMatch[1];
+    try {
+      const credential = await env.DB.prepare("SELECT id,provider_id,encrypted_api_key,encryption_version FROM ai_provider_credentials WHERE id=? AND owner_user_id=?").bind(credentialId,userId).first();
+      if (!credential) return reply({ error: "Connexion introuvable." },404,cors);
+      const provider = CATALOG[credential.provider_id];
+      if (!provider || !provider.testModel || credential.encryption_version !== 1) {
+        return reply({ error: "Gratuité non vérifiée : cette connexion personnalisée ne peut pas être activée." , code:"FREE_STATUS_UNVERIFIED"},409,cors);
+      }
+      let apiKey;
+      try { apiKey = await decryptCredential(credential.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY); }
+      catch { return reply({ error: "Déchiffrement impossible. Vérifiez le secret de chiffrement Cloudflare." },503,cors); }
+      let upstream;
+      try {
+        upstream = await fetch(provider.endpoint,{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:provider.testModel,messages:[{role:"user",content:"Reply with OK."}],max_tokens:1,temperature:0})});
+      } catch {
+        await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status='provider_error',status='error',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(credentialId,userId).run();
+        return reply({success:false,status:"provider_error",message:"Fournisseur injoignable."},502,cors);
+      }
+      let testStatus = "success", publicMessage = "Connexion valide. Modèle de test gratuit accepté.", httpStatus = 200;
+      if (upstream.status === 401 || upstream.status === 403) { testStatus="invalid_key"; publicMessage="Clé API refusée."; httpStatus=401; }
+      else if (upstream.status === 429) { testStatus="quota_limited"; publicMessage="Clé reconnue, mais quota ou limite temporaire atteint."; httpStatus=429; }
+      else if (!upstream.ok) { testStatus="provider_error"; publicMessage="Le fournisseur a refusé le test (HTTP "+upstream.status+")."; httpStatus=502; }
+      await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?")
+        .bind(testStatus,testStatus==="success"?"active":testStatus==="quota_limited"?"quota_limited":"error",credentialId,userId).run();
+      return reply({success:testStatus==="success",status:testStatus,model:provider.testModel,message:publicMessage},httpStatus,cors);
+    } catch {
+      return reply({error:"Test de connexion impossible.",code:"PROVIDER_TEST_FAILED"},500,cors);
+    }
+  }
   if (request.method !== "POST" || url.pathname !== "/api/v1/providers/credentials") {
     return reply({ error: "Route ou méthode non autorisée." }, 405, cors);
   }
@@ -89,7 +133,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
   }
   const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   const displayName = String(body.displayName || "").trim().slice(0, 80);
-  if (!provider || !apiKey || apiKey.length > 4096) return reply({ error: "Fournisseur ou clé API invalide." }, 400, cors);
+  if (!provider || !CATALOG[providerId] || !apiKey || apiKey.length > 4096) return reply({ error: "Seuls les fournisseurs dont le modèle gratuit est vérifié peuvent recevoir une clé active." }, 400, cors);
   if (!env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY) return reply({ error: "Secret de chiffrement non configuré dans Cloudflare." }, 503, cors);
   try {
     await seedProvider(env.DB, providerId, provider);
