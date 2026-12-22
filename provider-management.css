@@ -51,3 +51,7 @@
 .provider-add { width:100%; margin:0 0 12px; padding:11px; border:1px solid #36dba0; border-radius:9px; color:#36dba0; background:#12283a; font-weight:700; }
 .provider-add:active { opacity:.8; }
 .provider-form[hidden] { display:none; }
+
+.provider-credential { margin-top:10px; padding-top:9px; border-top:1px solid #2c3b59; }
+.provider-test { margin-top:7px; padding:8px 11px; border:1px solid #36dba0; border-radius:8px; color:#36dba0; background:#12283a; font-weight:700; }
+.provider-test:disabled { opacity:.6; }
