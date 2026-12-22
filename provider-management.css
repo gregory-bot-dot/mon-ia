@@ -47,3 +47,7 @@
 .provider-form button { padding:11px; border:0; border-radius:8px; color:#071a16; background:#36dba0; font-weight:700; }
 .provider-form button:disabled { opacity:.6; }
 .provider-hint { margin:0; color:#9aaccb; font-size:12px; }
+
+.provider-add { width:100%; margin:0 0 12px; padding:11px; border:1px solid #36dba0; border-radius:9px; color:#36dba0; background:#12283a; font-weight:700; }
+.provider-add:active { opacity:.8; }
+.provider-form[hidden] { display:none; }
