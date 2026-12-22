@@ -55,3 +55,7 @@
 .provider-credential { margin-top:10px; padding-top:9px; border-top:1px solid #2c3b59; }
 .provider-test { margin-top:7px; padding:8px 11px; border:1px solid #36dba0; border-radius:8px; color:#36dba0; background:#12283a; font-weight:700; }
 .provider-test:disabled { opacity:.6; }
+
+.provider-free-confirm { display:flex !important; align-items:flex-start; gap:9px; line-height:1.45; }
+.provider-free-confirm[hidden] { display:none !important; }
+.provider-form .provider-free-confirm input { width:auto; min-width:18px; padding:0; margin:2px 0 0; }
