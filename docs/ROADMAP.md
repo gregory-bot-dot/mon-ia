@@ -28,19 +28,18 @@ AI HUB ne remplace pas ANGUS : ANGUS reste le coordinateur des missions, agents,
 - Gestionnaire « Fournisseurs IA » ajouté à l’interface.
 - Catalogue et métadonnées de connexions lus depuis D1.
 - Clés sauvegardées chiffrées AES-GCM dans D1 ; nouvel enregistrement en état pending.
-- Test de connexion disponible pour Groq et OpenRouter.
+- Test de connexion disponible dans le code pour Groq, OpenRouter et Gemini ; le parcours Gemini reste à déployer et à tester réellement.
 - Les connexions personnalisées ne peuvent pas être activées sans vérification de gratuité.
 - Le routage conversationnel utilise encore les secrets historiques d’environnement pour Groq/OpenRouter ; le gestionnaire D1 n’est pas encore le runtime central des appels de chat.
-- Gemini figure dans l’ancien catalogue du Worker mais son appel est explicitement désactivé. Il n’est donc pas encore intégré au gestionnaire D1.
+- Gemini est maintenant raccordé dans le code au catalogue D1, au stockage chiffré, au test natif generateContent et au runtime conversationnel avec conversion du flux vers le format SSE attendu par l’interface. Les modèles Gemini Helium et Hydrogen sont référencés comme gratuits sur le niveau Standard ; le déploiement Worker, le test avec la clé réelle et la validation conversationnelle restent à faire.
 
-### Prochaine évolution : Gemini
-1. Ajouter Gemini comme fournisseur natif au catalogue AI HUB.
-2. Utiliser le format REST officiel Gemini generateContent et son en-tête x-goog-api-key.
-3. Réutiliser le chiffrement AES-GCM et la séparation par utilisateur de la gestion des identifiants.
-4. Ajouter un test serveur minimal de connexion et de génération.
-5. Autoriser uniquement les modèles dont la colonne Free Tier est explicitement « Free of charge » dans la tarification officielle, sans fonctions annexes susceptibles de déclencher des frais.
-6. Ne pas activer automatiquement Gemini pour le chat tant que l’adaptateur runtime et les tests non-streaming/streaming ne sont pas validés.
-7. Afficher les erreurs de quota et indisponibilité sans bascule vers une API payante.
+### Gemini — code ajouté, validation en attente
+- Catalogue D1 : Gemini Helium et Gemini Hydrogen.
+- Clé stockée chiffrée côté Worker ; déchiffrement réservé aux appels serveur après test réussi.
+- Test natif generateContent avec en-tête x-goog-api-key.
+- Adaptateur conversationnel : conversion des messages, flux SSE normalisé pour l’interface et réponse JSON non-streaming.
+- Prochaine vérification : déployer le Worker, ajouter la clé depuis l’onglet Fournisseurs IA (jamais dans le chat), tester la connexion puis une conversation en streaming et une requête non-streaming.
+- Confirmer le statut gratuit du projet dans AI Studio et contrôler les quotas effectifs avant de laisser Gemini activé.
 
 Références officielles :
 - https://ai.google.dev/gemini-api/docs
