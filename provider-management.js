@@ -133,15 +133,15 @@ export async function handleProviderManagement(request, env, auth, cors) {
   }
   const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   const displayName = String(body.displayName || "").trim().slice(0, 80);
-  if (!provider || !CATALOG[providerId] || !apiKey || apiKey.length > 4096) return reply({ error: "Seuls les fournisseurs dont le modèle gratuit est vérifié peuvent recevoir une clé active." }, 400, cors);
+  if (!provider || !apiKey || apiKey.length > 4096) return reply({ error: "Fournisseur ou clé API invalide." }, 400, cors);
   if (!env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY) return reply({ error: "Secret de chiffrement non configuré dans Cloudflare." }, 503, cors);
   try {
     await seedProvider(env.DB, providerId, provider);
     const encrypted = await encryptCredential(apiKey, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
     const id = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
+    await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'pending',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
       .bind(id, providerId, userId, encrypted, apiKey.slice(-4), displayName || provider.name).run();
-    return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "active" } }, 201, cors);
+    return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "pending", message: CATALOG[providerId] ? "Clé enregistrée. Testez la connexion avant activation." : "Clé enregistrée. Fournisseur personnalisé : gratuité à vérifier avant toute activation." } }, 201, cors);
   } catch (error) {
     return reply({ error: error.message === "Le secret de chiffrement doit contenir au moins 32 caractères aléatoires." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
   }
