@@ -36,6 +36,7 @@ AI HUB ne remplace pas ANGUS : ANGUS reste le coordinateur des missions, agents,
 ### Gemini — code ajouté, validation en attente
 - Catalogue D1 : Gemini Helium et Gemini Hydrogen.
 - Clé stockée chiffrée côté Worker ; déchiffrement réservé aux appels serveur après test réussi.
+- Confirmation explicite exigée dans l’interface : projet Google AI Studio au niveau gratuit et sans facturation Cloud active. Sans cette confirmation, la clé Gemini n’est pas enregistrée.
 - Test natif generateContent avec en-tête x-goog-api-key.
 - Adaptateur conversationnel : conversion des messages, flux SSE normalisé pour l’interface et réponse JSON non-streaming.
 - Prochaine vérification : déployer le Worker, ajouter la clé depuis l’onglet Fournisseurs IA (jamais dans le chat), tester la connexion puis une conversation en streaming et une requête non-streaming.
