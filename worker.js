@@ -592,7 +592,7 @@ export default {
     }
 
     // Gestionnaire fournisseurs : réservé aux sessions Firebase utilisateur.
-    if (!isFamilyHubRoute && url.pathname === "/api/v1/providers") {
+    if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/providers")) {
       const { handleProviderManagement } = await import("./provider-management.js");
       const response = await handleProviderManagement(request, env, auth, cors);
       if (response) return response;
