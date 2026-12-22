@@ -40,3 +40,10 @@
   .provider-head { align-items: flex-start; }
   .provider-close { width: 100%; }
 }
+.provider-form { display:grid; gap:10px; margin:16px 0; padding:15px; border:1px solid #2c3b59; border-radius:11px; background:#121e35; }
+.provider-form h3 { margin:0; font-size:16px; }
+.provider-form label { display:grid; gap:6px; color:#cbd7ef; font-size:13px; }
+.provider-form input,.provider-form select { width:100%; min-width:0; padding:11px; border:1px solid #405170; border-radius:8px; color:#eef4ff; background:#0d1729; }
+.provider-form button { padding:11px; border:0; border-radius:8px; color:#071a16; background:#36dba0; font-weight:700; }
+.provider-form button:disabled { opacity:.6; }
+.provider-hint { margin:0; color:#9aaccb; font-size:12px; }
