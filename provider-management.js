@@ -10,9 +10,7 @@ const CATALOG = {
   openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
     models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
       "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] },
-  xai: { name: "Grok (xAI)", endpoint: "https://api.x.ai/v1/chat/completions",
-    models: ["grok-4.7", "grok-4.6", "grok-4.5"], costTier: "paid", vision: true, tools: true }
+      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] }
 };
 function toBase64(bytes) {
   let binary = "";
