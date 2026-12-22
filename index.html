@@ -533,7 +533,7 @@ body.authenticated #authScreen {
   <option value="auto">Automatique — Recommandé</option>
   <option value="groq">Groq — Gratuit</option>
   <option value="openrouter">OpenRouter — Gratuit</option>
-  <option value="gemini" disabled>Gemini — Bientôt</option>
+  <option value="gemini">Google Gemini — Gratuit (modèles vérifiés)</option>
 </select>
 
   <select id="modelSelect" onchange="changeModel(this.value)">
@@ -3063,6 +3063,10 @@ const PROVIDER_MODELS = {
     { value: "baidu/ernie-5.5-flash-preview:free", label: "Ernie" },
     { value: "particle-ai/particle-1:free", label: "Particle" },
     { value: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron Vision" }
+  ],
+  gemini: [
+    { value: "gemini-helium", label: "Gemini Helium — gratuit" },
+    { value: "gemini-4-hydrogen", label: "Gemini Hydrogen — gratuit" }
   ]
 };
 
