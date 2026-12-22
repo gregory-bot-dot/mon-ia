@@ -660,6 +660,13 @@ export default {
       if (response) return response;
     }
 
+    // Gestionnaire des services API non-IA.
+    if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/services")) {
+      const { handleServiceManagement } = await import("./service-management.js");
+      const response = await handleServiceManagement(request, env, auth, cors);
+      if (response) return response;
+    }
+
     // ========================================
     // RECUPERATION SECURISEE DES METADONNEES TIKTOK
     // ========================================
