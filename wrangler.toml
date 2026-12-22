@@ -3,3 +3,9 @@ name = "ai-hub-proxy"
 main = "worker.js"
 compatibility_date = "2026-12-06"
 keep_vars = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "ai-hub-providers"
+database_id = "6bd4ad7c-15ab-41c3-a126-b0be5c9a1b38"
+migrations_dir = "migrations"
