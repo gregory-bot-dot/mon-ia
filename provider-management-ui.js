@@ -34,6 +34,7 @@
       const selector=form.elements.providerId, selected=selector.value;
       selector.innerHTML=providers.map(p=>'<option value="'+escapeText(p.id)+'">'+escapeText(p.name)+'</option>').join("");
       if(providers.some(p=>p.id===selected)) selector.value=selected;
+      freeConfirm.hidden=selector.value!=="gemini";
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
@@ -55,7 +56,7 @@
       const headers=await getAuthHeaders();
       const response=await fetch(PROXY_URL+"/api/v1/providers/credentials",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify({providerId,displayName,apiKey,freeTierConfirmed:form.elements.freeTierConfirmed.checked})});
       const result=await response.json(); if(!response.ok) throw new Error(result.error||"Enregistrement impossible.");
-      form.reset(); document.getElementById("providerStatus").textContent=result.credential.message||"Connexion enregistrée en attente de test.";
+      form.reset(); freeConfirm.hidden=form.elements.providerId.value!=="gemini"; document.getElementById("providerStatus").textContent=result.credential.message||"Connexion enregistrée en attente de test.";
       await loadProviders();
     }catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
     finally{button.disabled=false;button.textContent="Enregistrer la clé de façon chiffrée";}
