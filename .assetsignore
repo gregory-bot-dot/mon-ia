@@ -1,4 +1,5 @@
 worker.js
+site-worker.js
 provider-management.js
 service-management.js
 wrangler.toml
