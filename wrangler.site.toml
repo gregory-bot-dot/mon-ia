@@ -1,8 +1,10 @@
 name = "ai-hub-site"
+main = "site-worker.js"
 compatibility_date = "2026-12-22"
 workers_dev = true
 
 [assets]
 directory = "."
+binding = "ASSETS"
 run_worker_first = false
 not_found_handling = "single-page-application"
