@@ -10,7 +10,10 @@ const CATALOG = {
   openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
     testModel: "openrouter/free", models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
       "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] }
+      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] },
+  gemini: { name: "Google Gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
+    apiType: "gemini", testModel: "gemini-helium", vision: true,
+    models: ["gemini-helium", "gemini-4-hydrogen"] }
 };
 function toBase64(bytes) {
   let binary = "";
@@ -104,7 +107,15 @@ export async function handleProviderManagement(request, env, auth, cors) {
       catch { return reply({ error: "Déchiffrement impossible. Vérifiez le secret de chiffrement Cloudflare." },503,cors); }
       let upstream;
       try {
-        upstream = await fetch(provider.endpoint,{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:provider.testModel,messages:[{role:"user",content:"Reply with OK."}],max_tokens:1,temperature:0})});
+        if (provider.apiType === "gemini") {
+          upstream = await fetch(provider.endpoint + "/" + provider.testModel + ":generateContent", {
+            method: "POST",
+            headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
+            body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: "Reply with OK." }] }], generationConfig: { maxOutputTokens: 1 } })
+          });
+        } else {
+          upstream = await fetch(provider.endpoint,{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:provider.testModel,messages:[{role:"user",content:"Reply with OK."}],max_tokens:1,temperature:0})});
+        }
       } catch {
         await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status='provider_error',status='error',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(credentialId,userId).run();
         return reply({success:false,status:"provider_error",message:"Fournisseur injoignable."},502,cors);
@@ -145,4 +156,13 @@ export async function handleProviderManagement(request, env, auth, cors) {
   } catch (error) {
     return reply({ error: error.message === "Le secret de chiffrement doit contenir au moins 32 caractères aléatoires." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
   }
+}
+
+export async function getActiveProviderCredential(env, userId, providerId) {
+  if (!env.DB || !userId || !providerId) return null;
+  const row = await env.DB.prepare(
+    "SELECT encrypted_api_key,encryption_version FROM ai_provider_credentials WHERE owner_user_id=? AND provider_id=? AND status='active' ORDER BY updated_at DESC LIMIT 1"
+  ).bind(userId, providerId).first();
+  if (!row || row.encryption_version !== 1) return null;
+  return decryptCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
 }
