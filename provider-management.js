@@ -1,53 +1,80 @@
-// Gestionnaire central des fournisseurs AI HUB — lecture sécurisée.
+// Gestionnaire central AI HUB : catalogue autorisé et clés chiffrées côté Worker.
 function reply(data, status, cors) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      ...cors
-    }
-  });
+  return new Response(JSON.stringify(data), { status, headers: {
+    "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors
+  }});
 }
-
+const CATALOG = {
+  groq: { name: "Groq", endpoint: "https://api.groq.com/openai/v1/chat/completions",
+    models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] },
+  openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
+    models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
+      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] }
+};
+function toBase64(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}
+async function encryptCredential(value, secret) {
+  let raw;
+  try { raw = Uint8Array.from(atob(secret), c => c.charCodeAt(0)); }
+  catch { throw new Error("Clé de chiffrement Cloudflare invalide."); }
+  if (raw.length !== 32) throw new Error("La clé de chiffrement doit contenir 32 octets encodés en Base64.");
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
+  return toBase64(iv) + ":" + toBase64(new Uint8Array(encrypted));
+}
+async function seedProvider(db, providerId, provider) {
+  await db.prepare("INSERT OR IGNORE INTO ai_providers (id,name,status,endpoint,protocol,created_at,updated_at) VALUES (?,?, 'active', ?, 'openai-chat-completions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    .bind(providerId, provider.name, provider.endpoint).run();
+  for (const modelId of provider.models) {
+    const id = providerId + ":" + modelId;
+    const vision = modelId.includes("super-vl") || modelId.includes("gemma");
+    const caps = JSON.stringify({ generation: true, vision, tools: false });
+    await db.prepare("INSERT OR IGNORE INTO ai_provider_models (id,provider_id,model_id,name,capabilities_json,status,created_at,supports_generation,supports_vision,cost_tier,supports_tools,updated_at) VALUES (?,?,?,?,?,'active',CURRENT_TIMESTAMP,1,?,?,0,CURRENT_TIMESTAMP)")
+      .bind(id, providerId, modelId, modelId, caps, vision ? 1 : 0, "free-tier").run();
+  }
+}
 export async function handleProviderManagement(request, env, auth, cors) {
   const url = new URL(request.url);
-  if (url.pathname !== "/api/v1/providers") return null;
-
-  if (request.method !== "GET") {
-    return reply({ error: "Méthode non autorisée." }, 405, cors);
-  }
-
+  if (!url.pathname.startsWith("/api/v1/providers")) return null;
   const userId = auth && auth.user && auth.user.localId;
-  if (!userId) {
-    return reply({ error: "Session utilisateur invalide." }, 401, cors);
+  if (!userId) return reply({ error: "Session utilisateur invalide." }, 401, cors);
+  if (!env.DB) return reply({ error: "Base fournisseurs indisponible." }, 503, cors);
+  if (request.method === "GET" && url.pathname === "/api/v1/providers") {
+    try {
+      const [providers, models, credentials] = await Promise.all([
+        env.DB.prepare("SELECT id,name,status,endpoint,protocol FROM ai_providers ORDER BY name").all(),
+        env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
+        env.DB.prepare("SELECT id,provider_id,display_name,key_last4,status,last_tested_at,last_test_status FROM ai_provider_credentials WHERE owner_user_id=? ORDER BY created_at DESC").bind(userId).all()
+      ]);
+      return reply({ providers: providers.results || [], models: models.results || [], credentials: credentials.results || [] }, 200, cors);
+    } catch {
+      return reply({ error: "Impossible de lire le gestionnaire de fournisseurs.", code: "PROVIDER_STORAGE_READ_FAILED" }, 500, cors);
+    }
   }
-  if (!env.DB) {
-    return reply({ error: "Base fournisseurs indisponible." }, 503, cors);
+  if (request.method !== "POST" || url.pathname !== "/api/v1/providers/credentials") {
+    return reply({ error: "Route ou méthode non autorisée." }, 405, cors);
   }
-
+  let body;
+  try { body = await request.json(); } catch { return reply({ error: "Données JSON invalides." }, 400, cors); }
+  const providerId = String(body.providerId || "");
+  const provider = CATALOG[providerId];
+  const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+  const displayName = String(body.displayName || "").trim().slice(0, 80);
+  if (!provider || !apiKey || apiKey.length > 4096) return reply({ error: "Fournisseur ou clé API invalide." }, 400, cors);
+  if (!env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY) return reply({ error: "Secret de chiffrement non configuré dans Cloudflare." }, 503, cors);
   try {
-    const [providers, models, credentials] = await Promise.all([
-      env.DB.prepare(
-        "SELECT id, name, status, endpoint, protocol FROM ai_providers ORDER BY name"
-      ).all(),
-      env.DB.prepare(
-        "SELECT id, provider_id, model_id, name, capabilities_json, supports_generation, supports_vision, supports_tools, cost_tier, status FROM ai_provider_models ORDER BY name"
-      ).all(),
-      env.DB.prepare(
-        "SELECT id, provider_id, display_name, key_last4, status, last_tested_at, last_test_status FROM ai_provider_credentials WHERE owner_user_id = ? ORDER BY created_at DESC"
-      ).bind(userId).all()
-    ]);
-
-    return reply({
-      providers: providers.results || [],
-      models: models.results || [],
-      credentials: credentials.results || []
-    }, 200, cors);
+    await seedProvider(env.DB, providerId, provider);
+    const encrypted = await encryptCredential(apiKey, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
+    const id = crypto.randomUUID();
+    await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
+      .bind(id, providerId, userId, encrypted, apiKey.slice(-4), displayName || provider.name).run();
+    return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "active" } }, 201, cors);
   } catch (error) {
-    return reply({
-      error: "Impossible de lire le gestionnaire de fournisseurs.",
-      code: "PROVIDER_STORAGE_READ_FAILED"
-    }, 500, cors);
+    return reply({ error: error.message === "La clé de chiffrement doit contenir 32 octets encodés en Base64." || error.message === "Clé de chiffrement Cloudflare invalide." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
   }
 }
