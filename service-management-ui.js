@@ -8,9 +8,31 @@
   main.insertBefore(panel,document.getElementById("chat"));
   const status=panel.querySelector("#externalServicesStatus"),list=panel.querySelector("#externalServicesList");
   function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  function safeUrl(v){try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}}
   async function call(path,options={}){const headers=await getAuthHeaders();const r=await fetch(PROXY_URL+path,{...options,headers:{...headers,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.error||"Erreur Services API");return d;}
-  async function load(){status.textContent="Chargement…";list.innerHTML="";try{const d=await call("/api/v1/services");const items=d.services||[];status.textContent=items.length+" service(s) découvert(s)";list.innerHTML=items.map(x=>'<article class="provider-card"><div class="provider-card-title"><strong>'+esc(x.name)+'</strong><span>'+esc(x.review_status)+'</span></div><p>'+esc(x.category||"Catégorie non précisée")+' · Santé catalogue : '+(x.listed_health??"—")+'</p><p>'+esc(x.description||"Aucune description.")+'</p><p><a href="'+esc(x.documentation_url||x.website_url||"#")+'" target="_blank" rel="noopener">Documentation / source</a></p>'+(x.review_status==="discovered"?'<button type="button" data-id="'+esc(x.id)+'" data-status="verified">Marquer vérifiée</button> <button type="button" data-id="'+esc(x.id)+'" data-status="rejected">Écarter</button>':"")+'</article>').join("")||'<p>Aucune API découverte. Lance une recherche.</p>';list.querySelectorAll("button[data-id]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;try{await call("/api/v1/services/"+encodeURIComponent(b.dataset.id)+"/review",{method:"POST",body:JSON.stringify({status:b.dataset.status})});await load();}catch(e){status.textContent=e.message;b.disabled=false;}}));}catch(e){status.textContent=e.message;}}
-  nav.addEventListener("click",()=>{document.getElementById("welcome").style.display="none";document.getElementById("chat").style.display="none";document.querySelector(".composer").style.display="none";document.getElementById("providerManager")&&(document.getElementById("providerManager").hidden=true);document.getElementById("projectsView")&&(document.getElementById("projectsView").style.display="none");document.getElementById("githubView")&&(document.getElementById("githubView").style.display="none");panel.hidden=false;if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay").classList.remove("active");}load();});
-  panel.querySelector(".provider-close").addEventListener("click",()=>{panel.hidden=true;document.getElementById("chat").style.display="";document.querySelector(".composer").style.display="";});
+  function openPanel(){
+    ["welcome","chat","providerManager","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el){if(id==="welcome"||id==="chat")el.style.display="none";else el.hidden=true;}});
+    const composer=document.querySelector(".composer");if(composer)composer.style.display="none";
+    panel.hidden=false;if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay")?.classList.remove("active");}load();
+  }
+  function closePanel(){
+    panel.hidden=true;const chat=document.getElementById("chat"),welcome=document.getElementById("welcome");
+    if(chat)chat.style.display="";if(welcome)welcome.style.display=chat&&chat.children.length?"none":"";
+    const composer=document.querySelector(".composer");if(composer)composer.style.display="";
+  }
+  async function load(){
+    status.textContent="Chargement…";list.innerHTML="";
+    try{
+      const d=await call("/api/v1/services"),items=d.services||[];
+      status.textContent=items.length+" service(s) découvert(s)";
+      list.innerHTML=items.map(x=>{
+        const link=safeUrl(x.documentation_url)||safeUrl(x.website_url);
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+esc(x.name)+'</strong><span>'+esc(x.review_status)+'</span></div><p>'+esc(x.category||"Catégorie non précisée")+' · Santé catalogue : '+(x.listed_health??"—")+'</p><p>'+esc(x.description||"Aucune description.")+'</p>'+(link?'<p><a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Documentation / source</a></p>':'')+(x.review_status==="discovered"?'<button type="button" data-id="'+esc(x.id)+'" data-status="verified">Marquer vérifiée</button> <button type="button" data-id="'+esc(x.id)+'" data-status="rejected">Écarter</button>':"")+'</article>';
+      }).join("")||'<p>Aucune API découverte. Lance une recherche.</p>';
+      list.querySelectorAll("button[data-id]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;try{await call("/api/v1/services/"+encodeURIComponent(b.dataset.id)+"/review",{method:"POST",body:JSON.stringify({status:b.dataset.status})});await load();}catch(e){status.textContent=e.message;b.disabled=false;}}));
+    }catch(e){status.textContent=e.message;}
+  }
+  nav.addEventListener("click",openPanel);
+  panel.querySelector(".provider-close").addEventListener("click",closePanel);
   panel.querySelector("#discoverExternalServices").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Découverte…";try{const d=await call("/api/v1/services/discover",{method:"POST",body:"{}"});status.textContent=d.message;await load();}catch(err){status.textContent=err.message;}finally{b.disabled=false;b.textContent="↻ Découvrir les API gratuites";}});
 })();
