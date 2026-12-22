@@ -1,0 +1,109 @@
+# AI HUB — Feuille de route
+
+Dernière revue : 22 décembre 2026
+
+## Vision
+
+AI HUB est la passerelle centrale des capacités IA et des services API externes de l’écosystème. Il conserve les clés et jetons côté serveur, contrôle les accès par utilisateur et application, vérifie les quotas et conditions d’utilisation, puis expose des contrats stables à ANGUS et aux applications autorisées.
+
+AI HUB ne remplace pas ANGUS : ANGUS reste le coordinateur des missions, agents, compétences, mémoire métier, permissions applicatives et vérification des résultats.
+
+## Principes non négociables
+
+- Priorité absolue aux services réellement gratuits.
+- Aucun modèle ou service payant activé par défaut.
+- Aucune bascule automatique vers un fournisseur payant.
+- Gratuité vérifiée au niveau du modèle ou du service, pas seulement du fournisseur.
+- Clés API chiffrées côté Worker ; jamais renvoyées au navigateur, inscrites dans les logs ou dans Git.
+- Isolation par utilisateur et par application.
+- Quotas, disponibilité, restrictions commerciales, confidentialité et conditions de conservation documentés.
+- Les services personnalisés restent inactifs tant que leur compatibilité et leur gratuité ne sont pas vérifiées.
+- Aucun déploiement Cloudflare n’est réputé effectué sans preuve explicite.
+
+## 1. Gestionnaire de fournisseurs IA
+
+### État vérifié dans le dépôt
+- Catalogue Groq et OpenRouter présent dans le Worker.
+- D1 ai-hub-providers configuré dans wrangler.toml.
+- Gestionnaire « Fournisseurs IA » ajouté à l’interface.
+- Catalogue et métadonnées de connexions lus depuis D1.
+- Clés sauvegardées chiffrées AES-GCM dans D1 ; nouvel enregistrement en état pending.
+- Test de connexion disponible pour Groq et OpenRouter.
+- Les connexions personnalisées ne peuvent pas être activées sans vérification de gratuité.
+- Le routage conversationnel utilise encore les secrets historiques d’environnement pour Groq/OpenRouter ; le gestionnaire D1 n’est pas encore le runtime central des appels de chat.
+- Gemini figure dans l’ancien catalogue du Worker mais son appel est explicitement désactivé. Il n’est donc pas encore intégré au gestionnaire D1.
+
+### Prochaine évolution : Gemini
+1. Ajouter Gemini comme fournisseur natif au catalogue AI HUB.
+2. Utiliser le format REST officiel Gemini generateContent et son en-tête x-goog-api-key.
+3. Réutiliser le chiffrement AES-GCM et la séparation par utilisateur de la gestion des identifiants.
+4. Ajouter un test serveur minimal de connexion et de génération.
+5. Autoriser uniquement les modèles dont la colonne Free Tier est explicitement « Free of charge » dans la tarification officielle, sans fonctions annexes susceptibles de déclencher des frais.
+6. Ne pas activer automatiquement Gemini pour le chat tant que l’adaptateur runtime et les tests non-streaming/streaming ne sont pas validés.
+7. Afficher les erreurs de quota et indisponibilité sans bascule vers une API payante.
+
+Références officielles :
+- https://ai.google.dev/gemini-api/docs
+- https://ai.google.dev/gemini-api/docs/pricing
+- https://ai.google.dev/gemini-api/docs/rate-limits
+
+Note de tarification : le niveau gratuit Gemini est limité à certains modèles. Les limites varient selon le projet et le modèle ; la page AI Studio du projet reste la référence pour les quotas effectifs. Les fonctions de grounding, outils et services annexes peuvent avoir une tarification distincte et sont exclues de la première intégration.
+
+## 2. Gestionnaire de services API non-IA
+
+Créer un espace distinct « Services API » dans AI HUB. Il ne doit pas être confondu avec le catalogue des fournisseurs de modèles IA.
+
+Chaque service doit décrire :
+- nom, catégorie, éditeur et documentation officielle ;
+- endpoint et protocole ;
+- clé ou OAuth requis, le cas échéant ;
+- gratuité, quotas, carte bancaire et restrictions d’usage ;
+- conditions de confidentialité et de conservation ;
+- état de disponibilité et dernier test ;
+- applications et utilisateurs autorisés ;
+- limites, alertes et politique de désactivation.
+
+### Premiers services à étudier
+- Open Food Facts : produits, ingrédients, allergènes et données nutritionnelles.
+- IGN / Géoplateforme : adresses et données géographiques françaises.
+- Open-Meteo : météo, sous réserve de licence et d’usage commercial autorisé.
+- transport.data.gouv.fr : données ouvertes de transport.
+- data.gouv.fr : jeux de données publics français.
+- Nager.Date : jours fériés.
+- OpenStreetMap : données cartographiques, en respectant les politiques de chaque service.
+- Frankfurter : taux de change.
+- OpenAQ : qualité de l’air.
+
+Aucune de ces intégrations n’est considérée comme faite tant que les conditions officielles, limites, tests et permissions ne sont pas vérifiés.
+
+## 3. Contrat ANGUS et applications
+
+- Définir une API serveur-à-serveur versionnée.
+- Authentifier l’application appelante et vérifier le contexte utilisateur délégué.
+- Limiter chaque autorisation à une application, un service, une opération et un utilisateur.
+- Retourner des résultats normalisés, l’origine, la date et les limites éventuelles.
+- Conserver les clés dans AI HUB ; ne jamais les transmettre à ANGUS ou au navigateur.
+- ANGUS reste responsable de l’orchestration et de la vérification métier.
+- Chaque application conserve ses données, son interface et ses autorisations propres.
+
+## 4. Routage, quotas et supervision
+
+- Routage selon capacité, disponibilité, quota et statut de gratuité.
+- Secours uniquement entre fournisseurs et modèles gratuits préalablement autorisés.
+- Suivi des appels, latences, erreurs et consommations lorsque l’API les expose.
+- Désactivation temporaire si le tarif, les conditions ou la disponibilité ne sont plus vérifiés.
+- Aucune promesse de quota illimité : les limites dépendent des comptes et des offres des fournisseurs.
+
+## 5. Ordre de réalisation
+
+1. Finaliser la gestion et le test sécurisé de Gemini.
+2. Créer le catalogue distinct des services API non-IA.
+3. Intégrer les premières API utiles et documenter leurs conditions.
+4. Définir le contrat de consommation serveur-à-serveur.
+5. Connecter ANGUS en lecture seule, puis étendre aux applications autorisées.
+6. Ajouter le routage, la supervision, les quotas et les alertes.
+7. Valider chaque parcours dans l’environnement déployé, notamment sur iPhone.
+
+## Statuts de validation
+
+Une étape n’est déclarée terminée que si le code est présent sur la branche attendue, les tests pertinents réussissent, le déploiement requis est confirmé et le parcours réel est vérifié. Un commit ou une compilation réussie ne prouve pas à lui seul le fonctionnement en production.
