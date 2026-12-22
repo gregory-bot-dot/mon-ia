@@ -59,8 +59,8 @@ const AI_PROVIDERS = {
   gemini: {
     label: "Gemini",
     endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
-    keyName: "GEMINI_API_KEY",
     models: [
+      "gemini-helium",
       "gemini-4-hydrogen"
     ]
   },
@@ -79,6 +79,68 @@ const AI_PROVIDERS = {
     ]
   }
 };
+
+async function geminiSseAsOpenAI(body) {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  return new ReadableStream({
+    async start(controller) {
+      let buffer = "";
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          buffer += decoder.decode(part.value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() || "";
+          for (const line of lines) {
+            if (!line.startsWith("data:")) continue;
+            try {
+              const event = JSON.parse(line.slice(5).trim());
+              const text = (event.candidates?.[0]?.content?.parts || [])
+                .map(part => part.text || "").join("");
+              if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
+            } catch {}
+          }
+        }
+        if (buffer.startsWith("data:")) {
+          try {
+            const event = JSON.parse(buffer.slice(5).trim());
+            const text = (event.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
+            if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
+          } catch {}
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch (error) {
+        controller.error(error);
+      } finally {
+        reader.releaseLock();
+      }
+    }
+  });
+}
+
+function geminiContents(messages) {
+  const systemText = messages.filter(message => message.role === "system")
+    .map(message => typeof message.content === "string" ? message.content : "")
+    .filter(Boolean).join("\n\n");
+  const contents = messages.filter(message => message.role !== "system").map(message => {
+    const role = message.role === "assistant" ? "model" : "user";
+    if (typeof message.content === "string") return { role, parts: [{ text: message.content }] };
+    const parts = [];
+    for (const item of message.content || []) {
+      if (item.type === "text" && item.text) parts.push({ text: item.text });
+      if (item.type === "image_url" && item.image_url?.url?.startsWith("data:")) {
+        const match = item.image_url.url.match(/^data:([^;]+);base64,(.+)$/);
+        if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
+      }
+    }
+    return { role, parts };
+  }).filter(item => item.parts.length);
+  return { systemText, contents };
+}
 
 // ========================================
 // REPONSES JSON
@@ -2006,16 +2068,16 @@ body.systemPrompt =
 
     const providerName = body.provider || "openrouter";
 
-    if (providerName === "gemini") {
-      return json(
-        { error: "Gemini sera activé dans une prochaine étape." },
-        400,
-        cors
-      );
-    }
-
     const provider = AI_PROVIDERS[providerName];
-    const apiKey = env[provider.keyName];
+    let apiKey = providerName === "gemini" ? null : env[provider.keyName];
+    if (providerName === "gemini") {
+      try {
+        const { getActiveProviderCredential } = await import("./provider-management.js");
+        apiKey = await getActiveProviderCredential(env, auth.user.localId, "gemini");
+      } catch {
+        apiKey = null;
+      }
+    }
 
     if (!apiKey) {
       return json(
@@ -2077,10 +2139,35 @@ body.systemPrompt =
 
     async function callProvider(name, model) {
       const target = AI_PROVIDERS[name];
-      const key = env[target.keyName];
+      let key = env[target.keyName];
+      if (name === "gemini") {
+        const { getActiveProviderCredential } = await import("./provider-management.js");
+        key = await getActiveProviderCredential(env, auth.user.localId, "gemini");
+      }
 
       if (!key) {
-        throw new Error("Clé API " + target.label + " absente.");
+        throw new Error("Clé API " + target.label + " absente ou non testée dans AI HUB.");
+      }
+
+      if (name === "gemini") {
+        const mapped = geminiContents(messages);
+        const endpoint = target.endpoint + "/" + model + (stream ? ":streamGenerateContent?alt=sse" : ":generateContent");
+        const response = await fetch(endpoint, {
+          method: "POST",
+          headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: mapped.contents,
+            ...(mapped.systemText ? { systemInstruction: { parts: [{ text: mapped.systemText }] } } : {}),
+            generationConfig: { maxOutputTokens: 8192 }
+          })
+        });
+        if (!response.ok) return response;
+        if (stream) return new Response(await geminiSseAsOpenAI(response.body), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+        const data = await response.json();
+        const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
+        return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] }), {
+          status: 200, headers: { "Content-Type": "application/json" }
+        });
       }
 
       const headers = {
