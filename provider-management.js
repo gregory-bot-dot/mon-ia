@@ -54,13 +54,36 @@ export async function handleProviderManagement(request, env, auth, cors) {
       return reply({ error: "Impossible de lire le gestionnaire de fournisseurs.", code: "PROVIDER_STORAGE_READ_FAILED" }, 500, cors);
     }
   }
+  if (request.method === "POST" && url.pathname === "/api/v1/providers") {
+    let input; try { input = await request.json(); } catch { return reply({ error: "Données JSON invalides." }, 400, cors); }
+    const name = String(input.name || "").trim().slice(0, 80);
+    const endpoint = String(input.endpoint || "").trim();
+    const models = Array.isArray(input.models) ? input.models.map(x => String(x).trim()).filter(Boolean).slice(0, 30) : [];
+    let parsed; try { parsed = new URL(endpoint); } catch { return reply({ error: "Adresse API invalide." }, 400, cors); }
+    const host = parsed.hostname.toLowerCase();
+    const blockedHost = !host.includes(".") || host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || /^(127\.|10\.|192\.168\.|169\.254\.|0\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(host) || host === "::1" || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:");
+    if (!name || parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.port && parsed.port !== "443") || blockedHost || !models.length || models.some(x => x.length > 160 || /[\r\n]/.test(x))) return reply({ error: "Fournisseur invalide. Utilisez une URL HTTPS publique et au moins un identifiant de modèle." }, 400, cors);
+    const id = "custom_" + crypto.randomUUID().replace(/-/g, "");
+    try {
+      await env.DB.prepare("INSERT INTO ai_providers (id,name,status,endpoint,protocol,created_at,updated_at) VALUES (?, ?, 'active', ?, 'openai-chat-completions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)").bind(id, name, endpoint).run();
+      for (const modelId of models) {
+        const modelKey = id + ":" + modelId;
+        await env.DB.prepare("INSERT INTO ai_provider_models (id,provider_id,model_id,name,capabilities_json,status,created_at,supports_generation,supports_vision,cost_tier,supports_tools,updated_at) VALUES (?,?,?,?,?,'active',CURRENT_TIMESTAMP,1,0,'unknown',0,CURRENT_TIMESTAMP)").bind(modelKey, id, modelId, modelId, JSON.stringify({generation:true,vision:false,tools:false})).run();
+      }
+      return reply({success:true,provider:{id,name,endpoint,models}},201,cors);
+    } catch { return reply({error:"Création du fournisseur impossible."},500,cors); }
+  }
   if (request.method !== "POST" || url.pathname !== "/api/v1/providers/credentials") {
     return reply({ error: "Route ou méthode non autorisée." }, 405, cors);
   }
   let body;
   try { body = await request.json(); } catch { return reply({ error: "Données JSON invalides." }, 400, cors); }
   const providerId = String(body.providerId || "");
-  const provider = CATALOG[providerId];
+  let provider = CATALOG[providerId];
+  if (!provider && /^[a-z0-9_-]{8,80}$/.test(providerId)) {
+    const stored = await env.DB.prepare("SELECT name,endpoint,protocol FROM ai_providers WHERE id=? AND status='active'").bind(providerId).first();
+    if (stored) provider = { name: stored.name, endpoint: stored.endpoint, models: [] };
+  }
   const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   const displayName = String(body.displayName || "").trim().slice(0, 80);
   if (!provider || !apiKey || apiKey.length > 4096) return reply({ error: "Fournisseur ou clé API invalide." }, 400, cors);
