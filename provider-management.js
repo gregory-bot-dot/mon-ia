@@ -42,8 +42,9 @@ async function decryptCredential(value, secret) {
 }
 
 async function seedProvider(db, providerId, provider) {
-  await db.prepare("INSERT OR IGNORE INTO ai_providers (id,name,status,endpoint,protocol,created_at,updated_at) VALUES (?,?, 'active', ?, 'openai-chat-completions', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
-    .bind(providerId, provider.name, provider.endpoint).run();
+  const protocol = provider.apiType === "gemini" ? "gemini-generate-content" : "openai-chat-completions";
+  await db.prepare("INSERT OR IGNORE INTO ai_providers (id,name,status,endpoint,protocol,created_at,updated_at) VALUES (?,?, 'active', ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)")
+    .bind(providerId, provider.name, provider.endpoint, protocol).run();
   for (const modelId of provider.models) {
     const id = providerId + ":" + modelId;
     const vision = provider.vision === true || modelId.includes("super-vl") || modelId.includes("gemma");
