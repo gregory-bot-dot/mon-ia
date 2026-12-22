@@ -146,6 +146,9 @@ export async function handleProviderManagement(request, env, auth, cors) {
   const apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
   const displayName = String(body.displayName || "").trim().slice(0, 80);
   if (!provider || !apiKey || apiKey.length > 4096) return reply({ error: "Fournisseur ou clé API invalide." }, 400, cors);
+  if (providerId === "gemini" && body.freeTierConfirmed !== true) {
+    return reply({ error: "Confirmez que le projet Google AI Studio est sur le niveau gratuit et qu’aucune facturation Cloud n’est activée. Sinon, ne renseignez pas cette clé." }, 400, cors);
+  }
   if (!env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY) return reply({ error: "Secret de chiffrement non configuré dans Cloudflare." }, 503, cors);
   try {
     await seedProvider(env.DB, providerId, provider);
