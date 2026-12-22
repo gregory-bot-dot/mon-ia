@@ -62,6 +62,7 @@
     finally{button.disabled=false;button.textContent="Enregistrer la clé de façon chiffrée";}
   });
   function openProviderManager(){
+    const servicesPanel=document.getElementById("externalServicesPanel"); if(servicesPanel) servicesPanel.hidden=true;
     document.getElementById("welcome").style.display="none"; document.getElementById("chat").style.display="none";
     document.querySelector(".composer").style.display="none"; panel.hidden=false; loadProviders();
     if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay").classList.remove("active");}
