@@ -1,0 +1,42 @@
+.provider-manager {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px;
+  border: 1px solid #25324c;
+  border-radius: 14px;
+  background: #0d1729;
+}
+.provider-manager[hidden] { display: none; }
+.provider-head, .provider-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.provider-head { flex-wrap: wrap; margin-bottom: 18px; }
+.provider-head h2 { margin: 0 0 6px; font-size: 21px; }
+.provider-head p, .provider-card p { color: #9aaccb; font-size: 13px; overflow-wrap: anywhere; }
+.provider-close {
+  padding: 9px 12px;
+  border: 1px solid #2c3b59;
+  border-radius: 9px;
+  color: #cbd7ef;
+  background: #121e35;
+}
+.provider-status { margin-bottom: 14px; color: #9aaccb; font-size: 13px; }
+.provider-empty, .provider-card {
+  padding: 15px;
+  border: 1px solid #2c3b59;
+  border-radius: 11px;
+  background: #121e35;
+}
+.provider-card { margin-bottom: 10px; }
+.provider-card-title strong { font-size: 15px; }
+.provider-card-title span { color: #36dba0; font-size: 12px; }
+.provider-card p { margin: 9px 0 0; }
+@media(max-width: 480px) {
+  .provider-manager { padding: 13px; }
+  .provider-head { align-items: flex-start; }
+  .provider-close { width: 100%; }
+}
