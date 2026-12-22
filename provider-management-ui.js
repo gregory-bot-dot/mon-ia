@@ -53,7 +53,7 @@
       const headers=await getAuthHeaders();
       const response=await fetch(PROXY_URL+"/api/v1/providers/credentials",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify({providerId,displayName,apiKey})});
       const result=await response.json(); if(!response.ok) throw new Error(result.error||"Enregistrement impossible.");
-      form.reset(); document.getElementById("providerStatus").textContent="Connexion enregistrée. La clé n’est plus conservée dans le formulaire.";
+      form.reset(); document.getElementById("providerStatus").textContent=result.credential.message||"Connexion enregistrée en attente de test.";
       await loadProviders();
     }catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
     finally{button.disabled=false;button.textContent="Enregistrer la clé de façon chiffrée";}
