@@ -18,10 +18,8 @@ function toBase64(bytes) {
   return btoa(binary);
 }
 async function encryptCredential(value, secret) {
-  let raw;
-  try { raw = Uint8Array.from(atob(secret), c => c.charCodeAt(0)); }
-  catch { throw new Error("Clé de chiffrement Cloudflare invalide."); }
-  if (raw.length !== 32) throw new Error("La clé de chiffrement doit contenir 32 octets encodés en Base64.");
+  if (typeof secret !== "string" || secret.length < 32) throw new Error("Le secret de chiffrement doit contenir au moins 32 caractères aléatoires.");
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
   const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(value));
@@ -75,6 +73,6 @@ export async function handleProviderManagement(request, env, auth, cors) {
       .bind(id, providerId, userId, encrypted, apiKey.slice(-4), displayName || provider.name).run();
     return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "active" } }, 201, cors);
   } catch (error) {
-    return reply({ error: error.message === "La clé de chiffrement doit contenir 32 octets encodés en Base64." || error.message === "Clé de chiffrement Cloudflare invalide." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
+    return reply({ error: error.message === "Le secret de chiffrement doit contenir au moins 32 caractères aléatoires." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
   }
 }
