@@ -6,10 +6,20 @@
   sidebar.insertBefore(nav,document.getElementById("sessionList"));
   const panel=document.createElement("section"); panel.id="providerManager";
   panel.className="provider-manager"; panel.hidden=true;
-  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Catalogue centralisé AI HUB</p></div><button type="button" class="provider-close">Retour à la discussion</button></div><div id="providerStatus" class="provider-status"></div><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée.</p></form><div id="providerContent"></div>';
+  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Catalogue centralisé AI HUB</p></div><button type="button" class="provider-close">Retour à la discussion</button></div><div id="providerStatus" class="provider-status"></div><button type="button" id="toggleAddProvider" class="provider-add">＋ Ajouter un fournisseur</button><form id="providerCatalogForm" class="provider-form" hidden><h3>Nouveau fournisseur compatible OpenAI</h3><label>Nom du fournisseur<input name="name" maxlength="80" required placeholder="Ex. Mistral AI"></label><label>URL API complète<input name="endpoint" type="url" required placeholder="https://api.exemple.com/v1/chat/completions"></label><label>Identifiants des modèles (séparés par des virgules)<input name="models" maxlength="2000" required placeholder="model-large, model-small"></label><button type="submit">Ajouter au catalogue</button><p class="provider-hint">Utilisez uniquement une API HTTPS publique compatible avec le format OpenAI Chat Completions. Les modèles seront ajoutés au catalogue.</p></form><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée.</p></form><div id="providerContent"></div>';
   main.insertBefore(panel,document.getElementById("chat"));
   panel.querySelector(".provider-close").addEventListener("click",closeProviderManager);
   const form=panel.querySelector("#providerCredentialForm");
+  const catalogForm=panel.querySelector("#providerCatalogForm");
+  panel.querySelector("#toggleAddProvider").addEventListener("click",()=>{catalogForm.hidden=!catalogForm.hidden;});
+  catalogForm.addEventListener("submit",async event=>{
+    event.preventDefault(); const button=catalogForm.querySelector('button[type="submit"]');
+    const payload={name:catalogForm.elements.name.value.trim(),endpoint:catalogForm.elements.endpoint.value.trim(),models:catalogForm.elements.models.value.split(",").map(x=>x.trim()).filter(Boolean)};
+    button.disabled=true; button.textContent="Ajout…";
+    try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Ajout impossible.");catalogForm.reset();catalogForm.hidden=true;document.getElementById("providerStatus").textContent="Fournisseur ajouté au catalogue. Ajoutez maintenant sa clé API.";await loadProviders();}
+    catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
+    finally{button.disabled=false;button.textContent="Ajouter au catalogue";}
+  });
   function escapeText(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   async function loadProviders(){
     const status=document.getElementById("providerStatus"), content=document.getElementById("providerContent");
@@ -19,6 +29,9 @@
       const response=await fetch(PROXY_URL+"/api/v1/providers",{headers:{Authorization:headers.Authorization}});
       const data=await response.json(); if(!response.ok) throw new Error(data.error||"Lecture impossible.");
       const providers=data.providers||[], models=data.models||[], credentials=data.credentials||[];
+      const selector=form.elements.providerId, selected=selector.value;
+      selector.innerHTML=providers.map(p=>'<option value="'+escapeText(p.id)+'">'+escapeText(p.name)+'</option>').join("");
+      if(providers.some(p=>p.id===selected)) selector.value=selected;
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
