@@ -9,13 +9,13 @@ function normalize(item,userId) {
   const name = safeText(item.title || item.name,160);
   if (!id || !name) return null;
   return {
-    id:"fpa:"+id, owner_user_id:userId, source:"freepublicapis", external_id:id,
-    name, category:safeText(item.category || item.categories,100),
+    id:userId+":fpa:"+id, owner_user_id:userId, source:"freepublicapis", external_id:id,
+    name, category:safeText(item.category || item.tags,100),
     description:safeText(item.description,1200),
     website_url:safeText(item.source || item.url,500),
-    documentation_url:safeText(item.documentation,500),
+    documentation_url:safeText(item.documentation || item.documentationUrl,500),
     auth_type:safeText(item.auth || item.authentication,80),
-    listed_health:Number.isFinite(Number(item.health))?Number(item.health):null,
+    listed_health:item.health !== null && item.health !== undefined && Number.isFinite(Number(item.health))?Number(item.health):null,
     raw_json:JSON.stringify(item)
   };
 }
