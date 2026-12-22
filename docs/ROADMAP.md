@@ -46,7 +46,7 @@ Références officielles :
 - https://ai.google.dev/gemini-api/docs/pricing
 - https://ai.google.dev/gemini-api/docs/rate-limits
 
-Note de tarification : le niveau gratuit Gemini est limité à certains modèles. Les limites varient selon le projet et le modèle ; la page AI Studio du projet reste la référence pour les quotas effectifs. Les fonctions de grounding, outils et services annexes peuvent avoir une tarification distincte et sont exclues de la première intégration.
+Note de tarification : le niveau gratuit Gemini est limité à certains modèles. Les limites varient selon le projet et le modèle ; la page AI Studio du projet reste la référence pour les quotas effectifs. Les fonctions de grounding, outils et services annexes peuvent avoir une tarification distincte et sont exclues de la première intégration. La tarification officielle indique également que les contenus envoyés via le niveau gratuit peuvent être utilisés par Google pour améliorer ses produits : ne pas transmettre de données familiales, personnelles ou professionnelles sensibles à Gemini gratuit sans décision explicite et contrôle des autorisations applicatives.
 
 ## 2. Gestionnaire de services API non-IA
 
