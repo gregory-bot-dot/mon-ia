@@ -2083,8 +2083,9 @@ body.systemPrompt =
       return json(
         {
           error:
-            "Clé API " + provider.label +
-            " absente dans Cloudflare."
+            providerName === "gemini"
+              ? "Aucune clé Gemini active et testée dans AI HUB. Ajoutez-la dans Fournisseurs IA puis testez la connexion."
+              : "Clé API " + provider.label + " absente dans Cloudflare."
         },
         503,
         cors
