@@ -44,6 +44,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
   if (!env.DB) return reply({ error: "Base fournisseurs indisponible." }, 503, cors);
   if (request.method === "GET" && url.pathname === "/api/v1/providers") {
     try {
+      await Promise.all(Object.entries(CATALOG).map(([id, provider]) => seedProvider(env.DB, id, provider)));
       const [providers, models, credentials] = await Promise.all([
         env.DB.prepare("SELECT id,name,status,endpoint,protocol FROM ai_providers ORDER BY name").all(),
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
