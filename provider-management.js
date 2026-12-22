@@ -10,7 +10,9 @@ const CATALOG = {
   openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
     models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
       "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] }
+      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] },
+  xai: { name: "Grok (xAI)", endpoint: "https://api.x.ai/v1/chat/completions",
+    models: ["grok-4.7", "grok-4.6", "grok-4.5"], costTier: "paid", vision: true, tools: true }
 };
 function toBase64(bytes) {
   let binary = "";
@@ -30,10 +32,12 @@ async function seedProvider(db, providerId, provider) {
     .bind(providerId, provider.name, provider.endpoint).run();
   for (const modelId of provider.models) {
     const id = providerId + ":" + modelId;
-    const vision = modelId.includes("super-vl") || modelId.includes("gemma");
-    const caps = JSON.stringify({ generation: true, vision, tools: false });
-    await db.prepare("INSERT OR IGNORE INTO ai_provider_models (id,provider_id,model_id,name,capabilities_json,status,created_at,supports_generation,supports_vision,cost_tier,supports_tools,updated_at) VALUES (?,?,?,?,?,'active',CURRENT_TIMESTAMP,1,?,?,0,CURRENT_TIMESTAMP)")
-      .bind(id, providerId, modelId, modelId, caps, vision ? 1 : 0, "free-tier").run();
+    const vision = provider.vision === true || modelId.includes("super-vl") || modelId.includes("gemma");
+    const tools = provider.tools === true;
+    const costTier = provider.costTier || "free-tier";
+    const caps = JSON.stringify({ generation: true, vision, tools });
+    await db.prepare("INSERT OR IGNORE INTO ai_provider_models (id,provider_id,model_id,name,capabilities_json,status,created_at,supports_generation,supports_vision,cost_tier,supports_tools,updated_at) VALUES (?,?,?,?,?,'active',CURRENT_TIMESTAMP,1,?,?,?,CURRENT_TIMESTAMP)")
+      .bind(id, providerId, modelId, modelId, caps, vision ? 1 : 0, costTier, tools ? 1 : 0).run();
   }
 }
 export async function handleProviderManagement(request, env, auth, cors) {
