@@ -1,1 +1,29 @@
 .provider-manager#externalServicesPanel .provider-card a{color:#7dd3fc;overflow-wrap:anywhere}.provider-manager#externalServicesPanel .provider-card button{margin:5px 6px 5px 0;padding:8px 12px;border:1px solid #40516b;border-radius:8px;background:#1b2a40;color:#e5edf8;cursor:pointer}.provider-manager#externalServicesPanel .provider-card button:disabled{opacity:.55}
+
+.external-services .tavily-endpoint,
+.external-services .tavily-key-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 8px 0 12px;
+  padding: 11px 12px;
+  border: 1px solid #40516b;
+  border-radius: 9px;
+  color: #eef4ff;
+  background: #0b1425;
+  font: inherit;
+}
+.external-services .tavily-endpoint { color: #9aaccb; }
+.external-services .tavily-key-status {
+  min-height: 22px;
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #40516b;
+  border-radius: 9px;
+  color: #dce7f8;
+  background: #0b1425;
+  overflow-wrap: anywhere;
+}
+.external-services .tavily-key-status[data-state="success"] { border-color: #278b68; color: #8ce2bf; }
+.external-services .tavily-key-status[data-state="error"] { border-color: #a45b5b; color: #ffb0b0; }
+.external-services .tavily-key-status[data-state="pending"] { border-color: #5478a8; color: #b7d4ff; }
