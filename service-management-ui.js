@@ -29,6 +29,16 @@
       <button type="button" class="external-services-discover">Découvrir les API gratuites</button>
       <button type="button" class="external-services-refresh">Actualiser</button>
     </div>
+    <section class="external-services-card" style="margin:14px 0;padding:14px">
+      <h3>Tavily · Recherche Internet</h3>
+      <p>Clé API chiffrée dans AI HUB. Elle ne sera jamais affichée après l’enregistrement.</p>
+      <input class="tavily-key-input" type="password" autocomplete="new-password" placeholder="Coller la clé API Tavily" aria-label="Clé API Tavily">
+      <div class="external-services-actions">
+        <button type="button" class="tavily-save">Enregistrer la clé</button>
+        <button type="button" class="tavily-test">Tester la connexion</button>
+      </div>
+      <p class="tavily-key-status" role="status" aria-live="polite">Aucune vérification effectuée.</p>
+    </section>
     <input class="external-services-search" type="search" placeholder="Rechercher un service ou une catégorie…" aria-label="Rechercher un service">
     <p class="external-services-status" role="status" aria-live="polite">Prêt.</p>
     <div class="external-services-list"></div>
@@ -41,6 +51,10 @@
   const refreshButton = panel.querySelector(".external-services-refresh");
   const searchInput = panel.querySelector(".external-services-search");
   let services = [];
+  const tavilyKeyInput = panel.querySelector(".tavily-key-input");
+  const tavilySaveButton = panel.querySelector(".tavily-save");
+  const tavilyTestButton = panel.querySelector(".tavily-test");
+  const tavilyKeyStatus = panel.querySelector(".tavily-key-status");
 
   const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -140,6 +154,59 @@
     list.querySelectorAll("button[data-access]").forEach(button => {
       button.addEventListener("click", () => setAngusAccess(button));
     });
+  }
+
+  async function loadTavilyCredential() {
+    try {
+      const data = await request("/api/v1/service-credentials/tavily");
+      const credential = data.credential;
+      tavilyKeyStatus.textContent = credential
+        ? "Clé enregistrée · fin " + credential.key_last4 + " · statut : " + credential.status + " · test : " + credential.last_test_status
+        : "Aucune clé Tavily enregistrée.";
+    } catch (error) {
+      tavilyKeyStatus.textContent = error.message;
+    }
+  }
+
+  async function saveTavilyCredential() {
+    const apiKey = tavilyKeyInput.value.trim();
+    if (!apiKey) {
+      tavilyKeyStatus.textContent = "Saisis d’abord ta clé API Tavily.";
+      return;
+    }
+    tavilySaveButton.disabled = true;
+    try {
+      const data = await request("/api/v1/service-credentials/tavily", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ apiKey })
+      });
+      tavilyKeyInput.value = "";
+      tavilyKeyStatus.textContent = data.message || "Clé enregistrée.";
+      await loadTavilyCredential();
+    } catch (error) {
+      tavilyKeyStatus.textContent = error.message;
+    } finally {
+      tavilySaveButton.disabled = false;
+    }
+  }
+
+  async function testTavilyCredential() {
+    tavilyTestButton.disabled = true;
+    tavilyKeyStatus.textContent = "Test Tavily en cours…";
+    try {
+      const data = await request("/api/v1/service-credentials/tavily/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({})
+      });
+      tavilyKeyStatus.textContent = data.message || "Test terminé.";
+      await loadTavilyCredential();
+    } catch (error) {
+      tavilyKeyStatus.textContent = error.message;
+    } finally {
+      tavilyTestButton.disabled = false;
+    }
   }
 
   async function loadServices() {
@@ -248,4 +315,6 @@
   discoverButton.addEventListener("click", discoverServices);
   refreshButton.addEventListener("click", loadServices);
   searchInput.addEventListener("input", render);
+  tavilySaveButton.addEventListener("click", saveTavilyCredential);
+  tavilyTestButton.addEventListener("click", testTavilyCredential);
 })();
