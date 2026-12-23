@@ -110,12 +110,17 @@
       const link = docs || website;
       const review = item.review_status || "discovered";
       const label = review === "verified" ? "Vérifiée" : review === "rejected" ? "Écartée" : "À examiner";
-      const actions = review === "discovered"
+      const reviewActions = review === "discovered"
         ? '<div class="external-services-actions">' +
           '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="verified">Valider</button>' +
           '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="rejected">Écarter</button>' +
           "</div>"
         : "";
+      const accessActions = review === "verified"
+        ? '<div class="external-services-actions"><button type="button" data-id="' + escapeHtml(item.id) + '" data-access="' + (Number(item.angus_enabled) === 1 ? "revoke" : "grant") + '">' +
+          (Number(item.angus_enabled) === 1 ? "Retirer l’accès ANGUS" : "Autoriser ANGUS") + '</button></div>'
+        : "";
+      const actions = reviewActions + accessActions;
       return '<article class="external-services-card">' +
         '<div class="external-services-card-head"><h3>' + escapeHtml(item.name) +
         '</h3><span class="external-services-state">' + label + "</span></div>" +
@@ -131,6 +136,9 @@
 
     list.querySelectorAll("button[data-review]").forEach(button => {
       button.addEventListener("click", () => reviewService(button));
+    });
+    list.querySelectorAll("button[data-access]").forEach(button => {
+      button.addEventListener("click", () => setAngusAccess(button));
     });
   }
 
@@ -176,6 +184,24 @@
         method: "POST",
         body: JSON.stringify({ status: button.dataset.review })
       });
+      await loadServices();
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  }
+
+  async function setAngusAccess(button) {
+    button.disabled = true;
+    try {
+      const id = encodeURIComponent(button.dataset.id);
+      const grant = button.dataset.access === "grant";
+      await request("/api/v1/services/" + id + "/angus-access", {
+        method: grant ? "POST" : "DELETE"
+      });
+      status.textContent = grant
+        ? "Service autorisé pour ANGUS."
+        : "Accès ANGUS retiré.";
       await loadServices();
     } catch (error) {
       status.textContent = error.message;
