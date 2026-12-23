@@ -1,39 +1,225 @@
-// AI HUB — interface Services API (découverte uniquement, aucune activation).
-(function(){
-  const sidebar=document.getElementById("sidebar"),main=document.querySelector(".main");
-  if(!sidebar||!main||document.getElementById("externalServicesPanel"))return;
-  const nav=document.createElement("button");nav.type="button";nav.className="link-btn";nav.textContent="🌐 Services API";sidebar.insertBefore(nav,document.getElementById("sessionList"));
-  const panel=document.createElement("section");panel.id="externalServicesPanel";panel.className="provider-manager";panel.hidden=true;
-  panel.innerHTML='<div class="provider-head"><div><h2>Services API</h2><p>Catalogue externe · découverte et validation manuelle</p></div><button type="button" class="provider-close">Retour à la discussion</button></div><div id="externalServicesStatus" class="provider-status"></div><button type="button" id="discoverExternalServices" class="provider-add">↻ Découvrir les API gratuites</button><div id="externalServicesList"></div>';
-  main.insertBefore(panel,document.getElementById("chat"));
-  const status=panel.querySelector("#externalServicesStatus"),list=panel.querySelector("#externalServicesList");
-  function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
-  function safeUrl(v){try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}}
-  const SERVICES_API_PROXY_URL="https://feature-services-api-manager-ai-hub-proxy.pasquet-gregory.workers.dev";
-  async function call(path,options={}){const headers=await getAuthHeaders();const r=await fetch(SERVICES_API_PROXY_URL+path,{...options,headers:{...headers,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.error||"Erreur Services API");return d;}
-  function openPanel(){
-    ["welcome","chat","providerManager","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el){if(id==="welcome"||id==="chat")el.style.display="none";else el.hidden=true;}});
-    const composer=document.querySelector(".composer");if(composer)composer.style.display="none";
-    panel.hidden=false;if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay")?.classList.remove("active");}load();
+// AI HUB — catalogue Services API externes.
+(() => {
+  "use strict";
+
+  const sidebar = document.getElementById("sidebar");
+  const main = document.querySelector(".main");
+  if (!sidebar || !main || document.getElementById("externalServicesPanel")) return;
+
+  const API_BASE = "https://feature-services-api-manager-ai-hub-proxy.pasquet-gregory.workers.dev";
+  const nav = document.createElement("button");
+  nav.type = "button";
+  nav.className = "link-btn";
+  nav.textContent = "🌐 Services API";
+  sidebar.insertBefore(nav, document.getElementById("sessionList"));
+
+  const panel = document.createElement("section");
+  panel.id = "externalServicesPanel";
+  panel.className = "external-services";
+  panel.hidden = true;
+  panel.innerHTML = `
+    <header class="external-services-head">
+      <div>
+        <h2>Services API</h2>
+        <p>Catalogue d’API gratuites · contrôle manuel avant toute utilisation</p>
+      </div>
+      <button type="button" class="external-services-back">Retour à la discussion</button>
+    </header>
+    <div class="external-services-toolbar">
+      <button type="button" class="external-services-discover">Découvrir les API gratuites</button>
+      <button type="button" class="external-services-refresh">Actualiser</button>
+    </div>
+    <input class="external-services-search" type="search" placeholder="Rechercher un service ou une catégorie…" aria-label="Rechercher un service">
+    <p class="external-services-status" role="status" aria-live="polite">Prêt.</p>
+    <div class="external-services-list"></div>
+  `;
+  main.insertBefore(panel, document.getElementById("chat"));
+
+  const status = panel.querySelector(".external-services-status");
+  const list = panel.querySelector(".external-services-list");
+  const discoverButton = panel.querySelector(".external-services-discover");
+  const refreshButton = panel.querySelector(".external-services-refresh");
+  const searchInput = panel.querySelector(".external-services-search");
+  let services = [];
+
+  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  })[char]);
+
+  const safeUrl = value => {
+    try {
+      const url = new URL(String(value || ""));
+      return url.protocol === "https:" ? url.href : "";
+    } catch {
+      return "";
+    }
+  };
+
+  async function request(path, options = {}) {
+    if (typeof getAuthHeaders !== "function") {
+      throw new Error("Authentification AI HUB indisponible sur cette page.");
+    }
+    const headers = await getAuthHeaders();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 20000);
+    let response;
+    try {
+      response = await fetch(API_BASE + path, {
+        ...options,
+        headers: { ...headers, ...(options.headers || {}) },
+        signal: controller.signal
+      });
+    } catch (error) {
+      if (error.name === "AbortError") throw new Error("Le Worker Preview ne répond pas (délai dépassé).");
+      throw new Error("Impossible de joindre le Worker Preview. Vérifie sa disponibilité et son autorisation CORS.");
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const raw = await response.text();
+    let data;
+    try {
+      data = raw ? JSON.parse(raw) : {};
+    } catch {
+      throw new Error("Réponse invalide du Worker Preview (HTTP " + response.status + ").");
+    }
+    if (!response.ok) {
+      throw new Error(data.error || ("Erreur HTTP " + response.status + "."));
+    }
+    return data;
   }
-  function closePanel(){
-    panel.hidden=true;const chat=document.getElementById("chat"),welcome=document.getElementById("welcome");
-    if(chat)chat.style.display="";if(welcome)welcome.style.display=chat&&chat.children.length?"none":"";
-    const composer=document.querySelector(".composer");if(composer)composer.style.display="";
+
+  function render() {
+    const term = searchInput.value.trim().toLocaleLowerCase("fr");
+    const visible = services.filter(item =>
+      [item.name, item.category, item.description].some(value =>
+        String(value || "").toLocaleLowerCase("fr").includes(term)
+      )
+    );
+
+    if (!visible.length) {
+      list.innerHTML = '<p class="external-services-empty">' +
+        (services.length ? "Aucun résultat pour cette recherche." : "Aucun service enregistré. Lance une découverte.") +
+        "</p>";
+      return;
+    }
+
+    list.innerHTML = visible.map(item => {
+      const docs = safeUrl(item.documentation_url);
+      const website = safeUrl(item.website_url);
+      const link = docs || website;
+      const review = item.review_status || "discovered";
+      const label = review === "verified" ? "Vérifiée" : review === "rejected" ? "Écartée" : "À examiner";
+      const actions = review === "discovered"
+        ? '<div class="external-services-actions">' +
+          '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="verified">Valider</button>' +
+          '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="rejected">Écarter</button>' +
+          "</div>"
+        : "";
+      return '<article class="external-services-card">' +
+        '<div class="external-services-card-head"><h3>' + escapeHtml(item.name) +
+        '</h3><span class="external-services-state">' + label + "</span></div>" +
+        '<p class="external-services-meta">' + escapeHtml(item.category || "Catégorie non précisée") +
+        (item.auth_type ? " · Authentification : " + escapeHtml(item.auth_type) : "") +
+        (item.listed_health !== null && item.listed_health !== undefined ? " · Santé : " + escapeHtml(item.listed_health) + "/100" : "") +
+        "</p>" +
+        '<p>' + escapeHtml(item.description || "Aucune description fournie.") + "</p>" +
+        (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">Documentation / site officiel</a>' : "") +
+        actions +
+        "</article>";
+    }).join("");
+
+    list.querySelectorAll("button[data-review]").forEach(button => {
+      button.addEventListener("click", () => reviewService(button));
+    });
   }
-  async function load(){
-    status.textContent="Chargement…";list.innerHTML="";
-    try{
-      const d=await call("/api/v1/services"),items=d.services||[];
-      status.textContent=items.length+" service(s) découvert(s)";
-      list.innerHTML=items.map(x=>{
-        const link=safeUrl(x.documentation_url)||safeUrl(x.website_url);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+esc(x.name)+'</strong><span>'+esc(x.review_status)+'</span></div><p>'+esc(x.category||"Catégorie non précisée")+' · Santé catalogue : '+(x.listed_health??"—")+'</p><p>'+esc(x.description||"Aucune description.")+'</p>'+(link?'<p><a href="'+esc(link)+'" target="_blank" rel="noopener noreferrer">Documentation / source</a></p>':'')+(x.review_status==="discovered"?'<button type="button" data-id="'+esc(x.id)+'" data-status="verified">Marquer vérifiée</button> <button type="button" data-id="'+esc(x.id)+'" data-status="rejected">Écarter</button>':"")+'</article>';
-      }).join("")||'<p>Aucune API découverte. Lance une recherche.</p>';
-      list.querySelectorAll("button[data-id]").forEach(b=>b.addEventListener("click",async()=>{b.disabled=true;try{await call("/api/v1/services/"+encodeURIComponent(b.dataset.id)+"/review",{method:"POST",body:JSON.stringify({status:b.dataset.status})});await load();}catch(e){status.textContent=e.message;b.disabled=false;}}));
-    }catch(e){status.textContent=e.message;}
+
+  async function loadServices() {
+    setBusy(true);
+    status.textContent = "Chargement du catalogue…";
+    list.innerHTML = "";
+    try {
+      const data = await request("/api/v1/services");
+      services = Array.isArray(data.services) ? data.services : [];
+      status.textContent = services.length + " service(s) dans ton catalogue.";
+      render();
+    } catch (error) {
+      status.textContent = error.message;
+      list.innerHTML = '<p class="external-services-empty">Le catalogue n’a pas pu être chargé. Utilise Actualiser après correction de la connexion.</p>';
+    } finally {
+      setBusy(false);
+    }
   }
-  nav.addEventListener("click",openPanel);
-  panel.querySelector(".provider-close").addEventListener("click",closePanel);
-  panel.querySelector("#discoverExternalServices").addEventListener("click",async e=>{const b=e.currentTarget;b.disabled=true;b.textContent="Découverte…";try{const d=await call("/api/v1/services/discover",{method:"POST",body:"{}"});status.textContent=d.message;await load();}catch(err){status.textContent=err.message;}finally{b.disabled=false;b.textContent="↻ Découvrir les API gratuites";}});
+
+  async function discoverServices() {
+    setBusy(true);
+    status.textContent = "Découverte des API gratuites en cours…";
+    try {
+      const data = await request("/api/v1/services/discover", {
+        method: "POST",
+        body: JSON.stringify({})
+      });
+      status.textContent = data.message || (data.added || 0) + " nouveau(x) service(s) ajouté(s).";
+      await loadServices();
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reviewService(button) {
+    button.disabled = true;
+    try {
+      const id = encodeURIComponent(button.dataset.id);
+      await request("/api/v1/services/" + id + "/review", {
+        method: "POST",
+        body: JSON.stringify({ status: button.dataset.review })
+      });
+      await loadServices();
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  }
+
+  function setBusy(busy) {
+    discoverButton.disabled = busy;
+    refreshButton.disabled = busy;
+    discoverButton.textContent = busy ? "Chargement…" : "Découvrir les API gratuites";
+  }
+
+  function openPanel() {
+    ["welcome", "chat", "providerManager", "projectsView", "githubView"].forEach(id => {
+      const element = document.getElementById(id);
+      if (element) {
+        if (id === "welcome" || id === "chat") element.style.display = "none";
+        else element.hidden = true;
+      }
+    });
+    const composer = document.querySelector(".composer");
+    if (composer) composer.style.display = "none";
+    panel.hidden = false;
+    if (window.innerWidth < 768) {
+      sidebar.classList.remove("open");
+      document.getElementById("overlay")?.classList.remove("active");
+    }
+    loadServices();
+  }
+
+  function closePanel() {
+    panel.hidden = true;
+    const chat = document.getElementById("chat");
+    const welcome = document.getElementById("welcome");
+    if (chat) chat.style.display = "";
+    if (welcome) welcome.style.display = chat && chat.children.length ? "none" : "";
+    const composer = document.querySelector(".composer");
+    if (composer) composer.style.display = "";
+  }
+
+  nav.addEventListener("click", openPanel);
+  panel.querySelector(".external-services-back").addEventListener("click", closePanel);
+  discoverButton.addEventListener("click", discoverServices);
+  refreshButton.addEventListener("click", loadServices);
+  searchInput.addEventListener("input", render);
 })();
