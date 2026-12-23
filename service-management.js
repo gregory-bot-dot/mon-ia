@@ -27,7 +27,7 @@ export async function handleServiceManagement(request,env,auth,cors) {
   if (!env.DB) return out({error:"Base D1 indisponible."},503,cors);
   if (request.method==="GET" && url.pathname==="/api/v1/services") {
     try {
-      const rows=await env.DB.prepare("SELECT id,source,external_id,name,category,description,website_url,documentation_url,auth_type,listed_health,review_status,discovered_at,reviewed_at FROM ai_external_services WHERE owner_user_id=? ORDER BY discovered_at DESC LIMIT 300").bind(userId).all();
+      const rows=await env.DB.prepare("SELECT s.id,s.source,s.external_id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type,s.listed_health,s.review_status,s.discovered_at,s.reviewed_at,COALESCE(g.enabled,0) AS angus_enabled FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.owner_user_id=? ORDER BY s.discovered_at DESC LIMIT 300").bind(userId).all();
       return out({services:rows.results||[]},200,cors);
     } catch { return out({error:"Registre API indisponible. Applique d'abord la migration D1 0002."},503,cors); }
   }
@@ -56,6 +56,18 @@ export async function handleServiceManagement(request,env,auth,cors) {
     const result=await env.DB.prepare("UPDATE ai_external_services SET review_status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(status,decodeURIComponent(match[1]),userId).run();
     if (!result.meta?.changes) return out({error:"Service introuvable."},404,cors);
     return out({success:true,review_status:status},200,cors);
+  }
+  const grantMatch=url.pathname.match(/^\/api\/v1\/services\/([^/]+)\/angus-access$/);
+  if (grantMatch && ["POST","DELETE"].includes(request.method)) {
+    const serviceId=decodeURIComponent(grantMatch[1]);
+    const owned=await env.DB.prepare("SELECT id FROM ai_external_services WHERE id=? AND owner_user_id=? AND review_status='verified'").bind(serviceId,userId).first();
+    if (!owned) return out({error:"Seuls tes services vérifiés peuvent être autorisés pour ANGUS."},403,cors);
+    if (request.method==="POST") {
+      await env.DB.prepare("INSERT INTO ai_application_service_grants (id,app_id,service_id,enabled) VALUES (?,'angus',?,1) ON CONFLICT(app_id,service_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind("angus:"+serviceId,serviceId).run();
+      return out({success:true,angus_enabled:true},200,cors);
+    }
+    await env.DB.prepare("UPDATE ai_application_service_grants SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE app_id='angus' AND service_id=?").bind(serviceId).run();
+    return out({success:true,angus_enabled:false},200,cors);
   }
   return out({error:"Route ou méthode non autorisée."},405,cors);
 }
