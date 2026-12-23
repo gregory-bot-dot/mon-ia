@@ -77,7 +77,9 @@ export async function handleServiceCredentialManagement(request, env, auth, cors
       const id = crypto.randomUUID();
       await env.DB.prepare("INSERT INTO ai_service_credentials (id,service_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,last_test_status,created_at,updated_at) VALUES (?,'tavily',?,?,1,?,'pending','untested',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(service_id,owner_user_id) DO UPDATE SET id=excluded.id,encrypted_api_key=excluded.encrypted_api_key,key_last4=excluded.key_last4,status='pending',last_test_status='untested',last_tested_at=NULL,updated_at=CURRENT_TIMESTAMP")
         .bind(id, userId, encrypted, apiKey.slice(-4)).run();
-      return reply({ success: true, keyLast4: apiKey.slice(-4), status: "pending", message: "Clé chiffrée enregistrée. Lance le test avant utilisation." }, 201, cors);
+      await env.DB.prepare("INSERT OR IGNORE INTO ai_external_services (id,owner_user_id,source,external_id,name,category,description,website_url,documentation_url,auth_type,review_status) VALUES (?,?,'builtin','tavily','Tavily Search API','Recherche Internet','Recherche web via Tavily. Clé détenue par le propriétaire AI HUB.','https://tavily.com/','https://docs.tavily.com/','api_key','verified')")
+        .bind(userId + ":builtin:tavily", userId).run();
+      return reply({ success: true, keyLast4: apiKey.slice(-4), status: "pending", message: "Clé chiffrée enregistrée. Lance le test avant utilisation, puis autorise Tavily pour ANGUS dans le catalogue." }, 201, cors);
     } catch (error) {
       return reply({ error: error.message === "Secret de chiffrement absent ou trop court." ? error.message : "Enregistrement chiffré impossible. Vérifie la migration D1 0003." }, 503, cors);
     }
