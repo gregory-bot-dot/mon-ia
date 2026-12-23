@@ -9,7 +9,8 @@
   const status=panel.querySelector("#externalServicesStatus"),list=panel.querySelector("#externalServicesList");
   function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   function safeUrl(v){try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}}
-  async function call(path,options={}){const headers=await getAuthHeaders();const r=await fetch(PROXY_URL+path,{...options,headers:{...headers,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.error||"Erreur Services API");return d;}
+  const SERVICES_API_PROXY_URL="https://feature-services-api-manager-ai-hub-proxy.pasquet-gregory.workers.dev";
+  async function call(path,options={}){const headers=await getAuthHeaders();const r=await fetch(SERVICES_API_PROXY_URL+path,{...options,headers:{...headers,...options.headers}});const d=await r.json();if(!r.ok)throw new Error(d.error||"Erreur Services API");return d;}
   function openPanel(){
     ["welcome","chat","providerManager","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el){if(id==="welcome"||id==="chat")el.style.display="none";else el.hidden=true;}});
     const composer=document.querySelector(".composer");if(composer)composer.style.display="none";
