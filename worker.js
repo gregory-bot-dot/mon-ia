@@ -667,6 +667,13 @@ export default {
       if (response) return response;
     }
 
+    // Gestionnaire des clés API de services non-IA (ex. Tavily).
+    if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/service-credentials")) {
+      const { handleServiceCredentialManagement } = await import("./service-credentials.js");
+      const response = await handleServiceCredentialManagement(request, env, auth, cors);
+      if (response) return response;
+    }
+
     // Gestionnaire fournisseurs : réservé aux sessions Firebase utilisateur.
     if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/providers")) {
       const { handleProviderManagement } = await import("./provider-management.js");
