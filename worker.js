@@ -630,7 +630,7 @@ export default {
 
         // AUTHENTIFICATION
     const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
-    const isAngusServiceRoute = url.pathname === "/api/v1/apps/angus/services";
+    const isAngusServiceRoute = url.pathname === "/api/v1/apps/angus/services" || url.pathname === "/api/v1/apps/angus/services/execute";
     let auth;
 
     if (isAngusServiceRoute) {
