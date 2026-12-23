@@ -298,6 +298,7 @@
       document.getElementById("overlay")?.classList.remove("active");
     }
     loadServices();
+    loadTavilyCredential();
   }
 
   function closePanel() {
