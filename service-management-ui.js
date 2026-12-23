@@ -31,13 +31,16 @@
     </div>
     <section class="external-services-card" style="margin:14px 0;padding:14px">
       <h3>Tavily · Recherche Internet</h3>
-      <p>Clé API chiffrée dans AI HUB. Elle ne sera jamais affichée après l’enregistrement.</p>
-      <input class="tavily-key-input" type="password" autocomplete="new-password" placeholder="Coller la clé API Tavily" aria-label="Clé API Tavily">
+      <p>Adresse du service</p>
+      <input class="tavily-endpoint" type="url" value="https://api.tavily.com/search" readonly aria-label="Adresse API Tavily">
+      <p>Clé secrète API</p>
+      <p>La clé est chiffrée dans AI HUB et n’est jamais réaffichée.</p>
+      <input class="tavily-key-input" type="password" autocomplete="new-password" placeholder="Coller la clé API Tavily" aria-label="Clé secrète API Tavily">
       <div class="external-services-actions">
         <button type="button" class="tavily-save">Enregistrer la clé</button>
         <button type="button" class="tavily-test">Tester la connexion</button>
       </div>
-      <p class="tavily-key-status" role="status" aria-live="polite">Aucune vérification effectuée.</p>
+      <p class="tavily-key-status" role="status" aria-live="polite">En attente de vérification.</p>
     </section>
     <input class="external-services-search" type="search" placeholder="Rechercher un service ou une catégorie…" aria-label="Rechercher un service">
     <p class="external-services-status" role="status" aria-live="polite">Prêt.</p>
@@ -172,9 +175,14 @@
     const apiKey = tavilyKeyInput.value.trim();
     if (!apiKey) {
       tavilyKeyStatus.textContent = "Saisis d’abord ta clé API Tavily.";
+      tavilyKeyStatus.dataset.state = "error";
       return;
     }
     tavilySaveButton.disabled = true;
+    tavilyTestButton.disabled = true;
+    tavilySaveButton.textContent = "Enregistrement en cours…";
+    tavilyKeyStatus.dataset.state = "pending";
+    tavilyKeyStatus.textContent = "Envoi sécurisé de la clé vers AI HUB…";
     try {
       const data = await request("/api/v1/service-credentials/tavily", {
         method: "POST",
@@ -182,30 +190,40 @@
         body: JSON.stringify({ apiKey })
       });
       tavilyKeyInput.value = "";
-      tavilyKeyStatus.textContent = data.message || "Clé enregistrée.";
-      await loadTavilyCredential();
+      tavilyKeyStatus.dataset.state = "success";
+      tavilyKeyStatus.textContent = data.message || "Clé enregistrée et chiffrée dans AI HUB.";
     } catch (error) {
-      tavilyKeyStatus.textContent = error.message;
+      tavilyKeyStatus.dataset.state = "error";
+      tavilyKeyStatus.textContent = "Échec de l’enregistrement : " + error.message;
     } finally {
       tavilySaveButton.disabled = false;
+      tavilyTestButton.disabled = false;
+      tavilySaveButton.textContent = "Enregistrer la clé";
     }
   }
 
   async function testTavilyCredential() {
     tavilyTestButton.disabled = true;
-    tavilyKeyStatus.textContent = "Test Tavily en cours…";
+    tavilySaveButton.disabled = true;
+    tavilyTestButton.textContent = "Test en cours…";
+    tavilyKeyStatus.dataset.state = "pending";
+    tavilyKeyStatus.textContent = "Vérification de la connexion Tavily…";
     try {
       const data = await request("/api/v1/service-credentials/tavily/test", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
       });
+      tavilyKeyStatus.dataset.state = data.success ? "success" : "error";
       tavilyKeyStatus.textContent = data.message || "Test terminé.";
       await loadTavilyCredential();
     } catch (error) {
-      tavilyKeyStatus.textContent = error.message;
+      tavilyKeyStatus.dataset.state = "error";
+      tavilyKeyStatus.textContent = "Échec du test : " + error.message;
     } finally {
       tavilyTestButton.disabled = false;
+      tavilySaveButton.disabled = false;
+      tavilyTestButton.textContent = "Tester la connexion";
     }
   }
 
