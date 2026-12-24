@@ -27,9 +27,21 @@ export async function handleServiceManagement(request,env,auth,cors) {
   if (!env.DB) return out({error:"Base D1 indisponible."},503,cors);
   if (request.method==="GET" && url.pathname==="/api/v1/services") {
     try {
-      const rows=await env.DB.prepare("SELECT s.id,s.source,s.external_id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type,s.listed_health,s.review_status,s.discovered_at,s.reviewed_at,COALESCE(g.enabled,0) AS angus_enabled FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.owner_user_id=? ORDER BY s.discovered_at DESC LIMIT 300").bind(userId).all();
+      const rows=await env.DB.prepare("SELECT s.id,s.source,s.external_id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type,s.listed_health,s.review_status,s.discovered_at,s.reviewed_at,s.raw_json,COALESCE(g.enabled,0) AS angus_enabled FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.owner_user_id=? ORDER BY s.discovered_at DESC LIMIT 300").bind(userId).all();
       return out({services:rows.results||[]},200,cors);
     } catch { return out({error:"Registre API indisponible. Applique d'abord la migration D1 0002."},503,cors); }
+  }
+
+  if (request.method==="POST" && url.pathname==="/api/v1/services/manual") {
+    let body; try { body=await request.json(); } catch { return out({error:"JSON invalide."},400,cors); }
+    const name=safeText(body.name,160),category=safeText(body.category,100),description=safeText(body.description,1200);
+    const endpoint=safeText(body.endpoint,500),website=safeText(body.website_url,500),docs=safeText(body.documentation_url,500);
+    const authType=safeText(body.auth_type,40)||"none",costTier=safeText(body.cost_tier,20)||"unknown";
+    const validUrl=value=>{if(!value)return true;try{const u=new URL(value);return u.protocol==="https:"&&!u.username&&!u.password;}catch{return false;}};
+    if(!name||!validUrl(endpoint)||!validUrl(website)||!validUrl(docs)||!["none","api_key","bearer","oauth","other"].includes(authType)||!["free","free-tier","paid","unknown"].includes(costTier))return out({error:"Informations invalides. Utilise des adresses HTTPS publiques."},400,cors);
+    const token=crypto.randomUUID(),id=userId+":manual:"+token,raw=JSON.stringify({endpoint,cost_tier:costTier});
+    try{await env.DB.prepare("INSERT INTO ai_external_services (id,owner_user_id,source,external_id,name,category,description,website_url,documentation_url,auth_type,review_status,raw_json) VALUES (?,?,'manual',?,?,?,?,?,?,?,'discovered',?)").bind(id,userId,token,name,category,description,website,docs,authType,raw).run();return out({success:true,service:{id,name}},201,cors);}
+    catch{return out({error:"Enregistrement du service impossible."},500,cors);}
   }
   if (request.method==="POST" && url.pathname==="/api/v1/services/discover") {
     try {
