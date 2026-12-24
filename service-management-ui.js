@@ -1,339 +1,43 @@
-// AI HUB — catalogue Services API externes.
-(() => {
-  "use strict";
-
-  const sidebar = document.getElementById("sidebar");
-  const main = document.querySelector(".main");
-  if (!sidebar || !main || document.getElementById("externalServicesPanel")) return;
-
-  const API_BASE = "https://ai-hub-proxy.pasquet-gregory.workers.dev";
-  const nav = document.createElement("button");
-  nav.type = "button";
-  nav.className = "link-btn";
-  nav.textContent = "🌐 Services API";
-  sidebar.insertBefore(nav, document.getElementById("sessionList"));
-
-  const panel = document.createElement("section");
-  panel.id = "externalServicesPanel";
-  panel.className = "external-services";
-  panel.hidden = true;
-  panel.innerHTML = `
-    <header class="external-services-head">
-      <div>
-        <h2>Services API</h2>
-        <p>Catalogue d’API gratuites · contrôle manuel avant toute utilisation</p>
-      </div>
-      <button type="button" class="external-services-back">Retour à la discussion</button>
-    </header>
-    <div class="external-services-toolbar">
-      <button type="button" class="external-services-discover">Découvrir les API gratuites</button>
-      <button type="button" class="external-services-refresh">Actualiser</button>
-    </div>
-    <section class="external-services-card" style="margin:14px 0;padding:14px">
-      <h3>Tavily · Recherche Internet</h3>
-      <p>Adresse du service</p>
-      <input class="tavily-endpoint" type="url" value="https://api.tavily.com/search" readonly aria-label="Adresse API Tavily">
-      <p>Clé secrète API</p>
-      <p>La clé est chiffrée dans AI HUB et n’est jamais réaffichée.</p>
-      <input class="tavily-key-input" type="password" autocomplete="new-password" placeholder="Coller la clé API Tavily" aria-label="Clé secrète API Tavily">
-      <div class="external-services-actions">
-        <button type="button" class="tavily-save">Enregistrer la clé</button>
-        <button type="button" class="tavily-test">Tester la connexion</button>
-      </div>
-      <p class="tavily-key-status" role="status" aria-live="polite">En attente de vérification.</p>
-    </section>
-    <input class="external-services-search" type="search" placeholder="Rechercher un service ou une catégorie…" aria-label="Rechercher un service">
-    <p class="external-services-status" role="status" aria-live="polite">Prêt.</p>
-    <div class="external-services-list"></div>
-  `;
-  main.insertBefore(panel, document.getElementById("chat"));
-
-  const status = panel.querySelector(".external-services-status");
-  const list = panel.querySelector(".external-services-list");
-  const discoverButton = panel.querySelector(".external-services-discover");
-  const refreshButton = panel.querySelector(".external-services-refresh");
-  const searchInput = panel.querySelector(".external-services-search");
-  let services = [];
-  const tavilyKeyInput = panel.querySelector(".tavily-key-input");
-  const tavilySaveButton = panel.querySelector(".tavily-save");
-  const tavilyTestButton = panel.querySelector(".tavily-test");
-  const tavilyKeyStatus = panel.querySelector(".tavily-key-status");
-
-  const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[char]);
-
-  const safeUrl = value => {
-    try {
-      const url = new URL(String(value || ""));
-      return url.protocol === "https:" ? url.href : "";
-    } catch {
-      return "";
-    }
-  };
-
-  async function request(path, options = {}) {
-    if (typeof getAuthHeaders !== "function") {
-      throw new Error("Authentification AI HUB indisponible sur cette page.");
-    }
-    const headers = await getAuthHeaders();
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
-    let response;
-    try {
-      response = await fetch(API_BASE + path, {
-        ...options,
-        headers: { ...headers, ...(options.headers || {}) },
-        signal: controller.signal
-      });
-    } catch (error) {
-      if (error.name === "AbortError") throw new Error("Le Worker AI HUB ne répond pas (délai dépassé).");
-      throw new Error("Impossible de joindre le Worker AI HUB. Vérifie sa disponibilité et son autorisation CORS.");
-    } finally {
-      clearTimeout(timeout);
-    }
-
-    const raw = await response.text();
-    let data;
-    try {
-      data = raw ? JSON.parse(raw) : {};
-    } catch {
-      throw new Error("Réponse invalide du Worker AI HUB (HTTP " + response.status + ").");
-    }
-    if (!response.ok) {
-      throw new Error(data.error || ("Erreur HTTP " + response.status + "."));
-    }
-    return data;
-  }
-
-  function render() {
-    const term = searchInput.value.trim().toLocaleLowerCase("fr");
-    const visible = services.filter(item =>
-      [item.name, item.category, item.description].some(value =>
-        String(value || "").toLocaleLowerCase("fr").includes(term)
-      )
-    );
-
-    if (!visible.length) {
-      list.innerHTML = '<p class="external-services-empty">' +
-        (services.length ? "Aucun résultat pour cette recherche." : "Aucun service enregistré. Lance une découverte.") +
-        "</p>";
-      return;
-    }
-
-    list.innerHTML = visible.map(item => {
-      const docs = safeUrl(item.documentation_url);
-      const website = safeUrl(item.website_url);
-      const link = docs || website;
-      const review = item.review_status || "discovered";
-      const label = review === "verified" ? "Vérifiée" : review === "rejected" ? "Écartée" : "À examiner";
-      const reviewActions = review === "discovered"
-        ? '<div class="external-services-actions">' +
-          '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="verified">Valider</button>' +
-          '<button type="button" data-id="' + escapeHtml(item.id) + '" data-review="rejected">Écarter</button>' +
-          "</div>"
-        : "";
-      const accessActions = review === "verified"
-        ? '<div class="external-services-actions"><button type="button" data-id="' + escapeHtml(item.id) + '" data-access="' + (Number(item.angus_enabled) === 1 ? "revoke" : "grant") + '">' +
-          (Number(item.angus_enabled) === 1 ? "Retirer l’accès ANGUS" : "Autoriser ANGUS") + '</button></div>'
-        : "";
-      const actions = reviewActions + accessActions;
-      return '<article class="external-services-card">' +
-        '<div class="external-services-card-head"><h3>' + escapeHtml(item.name) +
-        '</h3><span class="external-services-state">' + label + "</span></div>" +
-        '<p class="external-services-meta">' + escapeHtml(item.category || "Catégorie non précisée") +
-        (item.auth_type ? " · Authentification : " + escapeHtml(item.auth_type) : "") +
-        (item.listed_health !== null && item.listed_health !== undefined ? " · Santé : " + escapeHtml(item.listed_health) + "/100" : "") +
-        "</p>" +
-        '<p>' + escapeHtml(item.description || "Aucune description fournie.") + "</p>" +
-        (link ? '<a href="' + escapeHtml(link) + '" target="_blank" rel="noopener noreferrer">Documentation / site officiel</a>' : "") +
-        actions +
-        "</article>";
-    }).join("");
-
-    list.querySelectorAll("button[data-review]").forEach(button => {
-      button.addEventListener("click", () => reviewService(button));
-    });
-    list.querySelectorAll("button[data-access]").forEach(button => {
-      button.addEventListener("click", () => setAngusAccess(button));
-    });
-  }
-
-  async function loadTavilyCredential() {
-    try {
-      const data = await request("/api/v1/service-credentials/tavily");
-      const credential = data.credential;
-      tavilyKeyStatus.textContent = credential
-        ? "Clé enregistrée · fin " + credential.key_last4 + " · statut : " + credential.status + " · test : " + credential.last_test_status
-        : "Aucune clé Tavily enregistrée.";
-    } catch (error) {
-      tavilyKeyStatus.textContent = error.message;
-    }
-  }
-
-  async function saveTavilyCredential() {
-    const apiKey = tavilyKeyInput.value.trim();
-    if (!apiKey) {
-      tavilyKeyStatus.textContent = "Saisis d’abord ta clé API Tavily.";
-      tavilyKeyStatus.dataset.state = "error";
-      return;
-    }
-    tavilySaveButton.disabled = true;
-    tavilyTestButton.disabled = true;
-    tavilySaveButton.textContent = "Enregistrement en cours…";
-    tavilyKeyStatus.dataset.state = "pending";
-    tavilyKeyStatus.textContent = "Envoi sécurisé de la clé vers AI HUB…";
-    try {
-      const data = await request("/api/v1/service-credentials/tavily", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ apiKey })
-      });
-      tavilyKeyInput.value = "";
-      tavilyKeyStatus.dataset.state = "success";
-      tavilyKeyStatus.textContent = data.message || "Clé enregistrée et chiffrée dans AI HUB.";
-    } catch (error) {
-      tavilyKeyStatus.dataset.state = "error";
-      tavilyKeyStatus.textContent = "Échec de l’enregistrement : " + error.message;
-    } finally {
-      tavilySaveButton.disabled = false;
-      tavilyTestButton.disabled = false;
-      tavilySaveButton.textContent = "Enregistrer la clé";
-    }
-  }
-
-  async function testTavilyCredential() {
-    tavilyTestButton.disabled = true;
-    tavilySaveButton.disabled = true;
-    tavilyTestButton.textContent = "Test en cours…";
-    tavilyKeyStatus.dataset.state = "pending";
-    tavilyKeyStatus.textContent = "Vérification de la connexion Tavily…";
-    try {
-      const data = await request("/api/v1/service-credentials/tavily/test", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({})
-      });
-      tavilyKeyStatus.dataset.state = data.success ? "success" : "error";
-      tavilyKeyStatus.textContent = data.message || "Test terminé.";
-      await loadTavilyCredential();
-    } catch (error) {
-      tavilyKeyStatus.dataset.state = "error";
-      tavilyKeyStatus.textContent = "Échec du test : " + error.message;
-    } finally {
-      tavilyTestButton.disabled = false;
-      tavilySaveButton.disabled = false;
-      tavilyTestButton.textContent = "Tester la connexion";
-    }
-  }
-
-  async function loadServices() {
-    setBusy(true);
-    status.textContent = "Chargement du catalogue…";
-    list.innerHTML = "";
-    try {
-      const data = await request("/api/v1/services");
-      services = Array.isArray(data.services) ? data.services : [];
-      status.textContent = services.length + " service(s) dans ton catalogue.";
-      render();
-    } catch (error) {
-      status.textContent = error.message;
-      list.innerHTML = '<p class="external-services-empty">Le catalogue n’a pas pu être chargé. Utilise Actualiser après correction de la connexion.</p>';
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function discoverServices() {
-    setBusy(true);
-    status.textContent = "Découverte des API gratuites en cours…";
-    try {
-      const data = await request("/api/v1/services/discover", {
-        method: "POST",
-        body: JSON.stringify({})
-      });
-      status.textContent = data.message || (data.added || 0) + " nouveau(x) service(s) ajouté(s).";
-      await loadServices();
-    } catch (error) {
-      status.textContent = error.message;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function reviewService(button) {
-    button.disabled = true;
-    try {
-      const id = encodeURIComponent(button.dataset.id);
-      await request("/api/v1/services/" + id + "/review", {
-        method: "POST",
-        body: JSON.stringify({ status: button.dataset.review })
-      });
-      await loadServices();
-    } catch (error) {
-      status.textContent = error.message;
-      button.disabled = false;
-    }
-  }
-
-  async function setAngusAccess(button) {
-    button.disabled = true;
-    try {
-      const id = encodeURIComponent(button.dataset.id);
-      const grant = button.dataset.access === "grant";
-      await request("/api/v1/services/" + id + "/angus-access", {
-        method: grant ? "POST" : "DELETE"
-      });
-      status.textContent = grant
-        ? "Service autorisé pour ANGUS."
-        : "Accès ANGUS retiré.";
-      await loadServices();
-    } catch (error) {
-      status.textContent = error.message;
-      button.disabled = false;
-    }
-  }
-
-  function setBusy(busy) {
-    discoverButton.disabled = busy;
-    refreshButton.disabled = busy;
-    discoverButton.textContent = busy ? "Chargement…" : "Découvrir les API gratuites";
-  }
-
-  function openPanel() {
-    ["welcome", "chat", "providerManager", "projectsView", "githubView"].forEach(id => {
-      const element = document.getElementById(id);
-      if (element) {
-        if (id === "welcome" || id === "chat") element.style.display = "none";
-        else element.hidden = true;
-      }
-    });
-    const composer = document.querySelector(".composer");
-    if (composer) composer.style.display = "none";
-    panel.hidden = false;
-    if (window.innerWidth < 768) {
-      sidebar.classList.remove("open");
-      document.getElementById("overlay")?.classList.remove("active");
-    }
-    loadServices();
-    loadTavilyCredential();
-  }
-
-  function closePanel() {
-    panel.hidden = true;
-    const chat = document.getElementById("chat");
-    const welcome = document.getElementById("welcome");
-    if (chat) chat.style.display = "";
-    if (welcome) welcome.style.display = chat && chat.children.length ? "none" : "";
-    const composer = document.querySelector(".composer");
-    if (composer) composer.style.display = "";
-  }
-
-  nav.addEventListener("click", openPanel);
-  panel.querySelector(".external-services-back").addEventListener("click", closePanel);
-  discoverButton.addEventListener("click", discoverServices);
-  refreshButton.addEventListener("click", loadServices);
-  searchInput.addEventListener("input", render);
-  tavilySaveButton.addEventListener("click", saveTavilyCredential);
-  tavilyTestButton.addEventListener("click", testTavilyCredential);
+// AI HUB — registre manuel unifié des fournisseurs et services API.
+(()=>{"use strict";
+const sidebar=document.getElementById("sidebar"),main=document.querySelector(".main");
+if(!sidebar||!main||document.getElementById("externalServicesPanel"))return;
+const API_BASE="https://ai-hub-proxy.pasquet-gregory.workers.dev";
+const nav=document.createElement("button");nav.type="button";nav.className="link-btn";nav.textContent="🌐 Services API";sidebar.insertBefore(nav,document.getElementById("sessionList"));
+const panel=document.createElement("section");panel.id="externalServicesPanel";panel.className="external-services";panel.hidden=true;
+panel.innerHTML=`
+<header class="external-services-head"><div><h2>Services API</h2><p>Ajoute et gère ici tes fournisseurs IA et tes outils externes.</p></div><button type="button" class="external-services-back">Retour à la discussion</button></header>
+<section class="service-section"><h3>Fournisseurs IA et connexions</h3><p>Les fournisseurs, modèles et clés déjà enregistrés restent accessibles ici.</p><div id="providerManagerMount"></div></section>
+<section class="service-section"><h3>Ajouter un outil ou une API</h3><form class="manual-service-form">
+<label>Nom du service<input name="name" maxlength="160" required placeholder="Ex. Open-Meteo"></label>
+<label>Catégorie<input name="category" maxlength="100" placeholder="Ex. Météo, recherche, géolocalisation"></label>
+<label>Adresse de l'API<input name="endpoint" type="url" placeholder="https://api.exemple.com/..."></label>
+<label>Site officiel<input name="website_url" type="url" placeholder="https://exemple.com"></label>
+<label>Documentation<input name="documentation_url" type="url" placeholder="https://exemple.com/docs"></label>
+<label>Description<textarea name="description" rows="2" maxlength="1200" placeholder="À quoi sert cette API ?"></textarea></label>
+<label>Authentification<select name="auth_type"><option value="none">Aucune clé</option><option value="api_key">Clé API</option><option value="bearer">Bearer token</option><option value="oauth">OAuth</option><option value="other">Autre / à préciser</option></select></label>
+<label>Coût<select name="cost_tier"><option value="free">Gratuit</option><option value="free-tier">Gratuit avec limites</option><option value="paid">Payant</option><option value="unknown">À vérifier</option></select></label>
+<label class="service-key-label" hidden>Clé ou jeton API<input name="apiKey" type="password" maxlength="4096" autocomplete="new-password" placeholder="La clé sera chiffrée dans AI HUB"></label>
+<button type="submit">Enregistrer le service</button><p class="service-form-hint">Les clés ne sont jamais réaffichées. Chaque nouveau service passe par une validation avant de pouvoir être autorisé pour ANGUS.</p>
+</form></section>
+<section class="service-section"><div class="external-services-list-head"><div><h3>Services enregistrés</h3><p>Outils déjà ajoutés et connexions disponibles.</p></div><button type="button" class="external-services-refresh">Actualiser</button></div><input class="external-services-search" type="search" placeholder="Rechercher un service…" aria-label="Rechercher un service"><p class="external-services-status" role="status" aria-live="polite">Prêt.</p><div class="external-services-list"></div></section>`;
+main.insertBefore(panel,document.getElementById("chat"));
+const providerPanel=document.getElementById("providerManager");if(providerPanel){providerPanel.hidden=false;panel.querySelector("#providerManagerMount").appendChild(providerPanel);}
+const status=panel.querySelector(".external-services-status"),list=panel.querySelector(".external-services-list"),form=panel.querySelector(".manual-service-form"),keyLabel=form.querySelector(".service-key-label"),authSelect=form.elements.auth_type,searchInput=panel.querySelector(".external-services-search");let services=[];
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const safeUrl=v=>{try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}};
+async function request(path,options={}){if(typeof getAuthHeaders!=="function")throw new Error("Authentification AI HUB indisponible.");const auth=await getAuthHeaders(),response=await fetch(API_BASE+path,{...options,headers:{...auth,...(options.headers||{})}});const raw=await response.text();let data;try{data=raw?JSON.parse(raw):{};}catch{throw new Error("Réponse invalide du Worker (HTTP "+response.status+").");}if(!response.ok)throw new Error(data.error||("Erreur HTTP "+response.status+"."));return data;}
+function render(){const term=searchInput.value.trim().toLocaleLowerCase("fr"),visible=services.filter(x=>[x.name,x.category,x.description].some(v=>String(v||"").toLocaleLowerCase("fr").includes(term)));if(!visible.length){list.innerHTML='<p class="external-services-empty">'+(services.length?"Aucun résultat.":"Aucun service enregistré pour le moment.")+"</p>";return;}
+list.innerHTML=visible.map(item=>{let raw={};try{raw=JSON.parse(item.raw_json||"{}");}catch{}const endpoint=safeUrl(raw.endpoint)||safeUrl(raw.api_url)||"",docs=safeUrl(item.documentation_url)||safeUrl(item.website_url),review=item.review_status||"verified",label=review==="verified"?"Vérifié":review==="rejected"?"Écarté":"À vérifier",cred=item.credential,credText=cred?"Clé enregistrée · fin "+esc(cred.key_last4)+" · "+esc(cred.status)+" · test : "+esc(cred.last_test_status):((item.auth_type&&item.auth_type!=="none")?"Clé non renseignée":"Sans clé API"),reviewActions=review==="discovered"?'<button type="button" data-review="verified" data-id="'+esc(item.id)+'">Valider</button><button type="button" data-review="rejected" data-id="'+esc(item.id)+'">Écarter</button>':"",accessActions=review==="verified"?'<button type="button" data-access="'+(Number(item.angus_enabled)===1?"revoke":"grant")+'" data-id="'+esc(item.id)+'">'+(Number(item.angus_enabled)===1?"Retirer l’accès ANGUS":"Autoriser ANGUS")+"</button>":"",keyForm=item.auth_type&&item.auth_type!=="none"?'<div class="service-card-key"><input type="password" autocomplete="new-password" maxlength="4096" placeholder="Nouvelle clé API" aria-label="Nouvelle clé API pour '+esc(item.name)+'"><button type="button" data-save-key="'+esc(item.id)+'">Enregistrer la clé</button></div>':"",testAction=item.credential_service_id==="tavily"?'<button type="button" data-test-key="1">Tester la clé Tavily</button>':"";return '<article class="external-services-card"><div class="external-services-card-head"><h3>'+esc(item.name)+'</h3><span class="external-services-state">'+label+'</span></div><p class="external-services-meta">'+esc(item.category||"Catégorie non précisée")+' · '+esc(item.cost_tier||"Coût à vérifier")+'</p><p>'+esc(item.description||"Aucune description fournie.")+"</p>"+(endpoint?'<p class="external-services-meta">API : '+esc(endpoint)+"</p>":"")+'<p class="external-services-meta">'+credText+"</p>"+(docs?'<a href="'+esc(docs)+'" target="_blank" rel="noopener noreferrer">Site officiel / documentation</a>':"")+'<div class="external-services-actions">'+reviewActions+accessActions+testAction+"</div>"+keyForm+"</article>";}).join("");
+list.querySelectorAll("button[data-review]").forEach(b=>b.addEventListener("click",()=>reviewService(b)));list.querySelectorAll("button[data-access]").forEach(b=>b.addEventListener("click",()=>setAngusAccess(b)));list.querySelectorAll("button[data-save-key]").forEach(b=>b.addEventListener("click",()=>saveServiceKey(b)));list.querySelectorAll("button[data-test-key]").forEach(b=>b.addEventListener("click",()=>testTavily(b)));}
+async function loadServices(){status.textContent="Chargement des services…";list.innerHTML="";try{const data=await request("/api/v1/services");services=Array.isArray(data.services)?data.services:[];await Promise.all(services.map(async item=>{const credentialId=String(item.name||"").toLowerCase().includes("tavily")?"tavily":item.id;try{const key=await request("/api/v1/service-credentials/"+encodeURIComponent(credentialId));item.credential_service_id=credentialId;item.credential=key.credential||null;}catch{item.credential=null;}try{const raw=JSON.parse(item.raw_json||"{}");item.cost_tier=raw.cost_tier||"unknown";}catch{item.cost_tier="unknown";}}));status.textContent=services.length+" service(s) enregistré(s).";render();}catch(error){status.textContent=error.message;list.innerHTML='<p class="external-services-empty">Impossible de charger les services enregistrés.</p>';}}
+async function reviewService(b){b.disabled=true;try{await request("/api/v1/services/"+encodeURIComponent(b.dataset.id)+"/review",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({status:b.dataset.review})});await loadServices();}catch(e){status.textContent=e.message;b.disabled=false;}}
+async function setAngusAccess(b){b.disabled=true;try{const grant=b.dataset.access==="grant";await request("/api/v1/services/"+encodeURIComponent(b.dataset.id)+"/angus-access",{method:grant?"POST":"DELETE"});status.textContent=grant?"Service autorisé pour ANGUS.":"Accès ANGUS retiré.";await loadServices();}catch(e){status.textContent=e.message;b.disabled=false;}}
+async function saveServiceKey(b){const card=b.closest(".external-services-card"),input=card.querySelector('input[type="password"]'),apiKey=input.value.trim();if(!apiKey){status.textContent="Saisis d’abord la clé API.";return;}b.disabled=true;try{await request("/api/v1/service-credentials/"+encodeURIComponent(b.dataset.saveKey),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({apiKey})});input.value="";status.textContent="Clé enregistrée et chiffrée.";await loadServices();}catch(e){status.textContent="Enregistrement de la clé impossible : "+e.message;b.disabled=false;}}
+async function testTavily(b){b.disabled=true;try{const result=await request("/api/v1/service-credentials/tavily/test",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});status.textContent=result.message||"Test Tavily terminé.";await loadServices();}catch(e){status.textContent=e.message;b.disabled=false;}}
+authSelect.addEventListener("change",()=>{keyLabel.hidden=!["api_key","bearer","other"].includes(authSelect.value);});
+form.addEventListener("submit",async e=>{e.preventDefault();const b=form.querySelector('button[type="submit"]'),payload={name:form.elements.name.value.trim(),category:form.elements.category.value.trim(),endpoint:form.elements.endpoint.value.trim(),website_url:form.elements.website_url.value.trim(),documentation_url:form.elements.documentation_url.value.trim(),description:form.elements.description.value.trim(),auth_type:authSelect.value,cost_tier:form.elements.cost_tier.value},apiKey=form.elements.apiKey.value.trim();if(["api_key","bearer","other"].includes(payload.auth_type)&&!apiKey){status.textContent="Cette API nécessite une clé ou un jeton. Renseigne-le avant l’enregistrement.";return;}b.disabled=true;b.textContent="Enregistrement…";try{const created=await request("/api/v1/services/manual",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});if(apiKey)await request("/api/v1/service-credentials/"+encodeURIComponent(created.service.id),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({apiKey})});form.reset();keyLabel.hidden=true;status.textContent=apiKey?"Service enregistré et clé chiffrée. À vérifier avant activation.":"Service enregistré. À vérifier avant activation.";await loadServices();}catch(error){status.textContent="Enregistrement impossible : "+error.message;await loadServices();}finally{b.disabled=false;b.textContent="Enregistrer le service";}});
+function openPanel(){["welcome","chat","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el){if(id==="welcome"||id==="chat")el.style.display="none";else el.hidden=true;}});const composer=document.querySelector(".composer");if(composer)composer.style.display="none";panel.hidden=false;if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay")?.classList.remove("active");}if(typeof window.refreshProviderManager==="function")window.refreshProviderManager();loadServices();}
+function closePanel(){panel.hidden=true;const chat=document.getElementById("chat"),welcome=document.getElementById("welcome");if(chat)chat.style.display="";if(welcome)welcome.style.display=chat&&chat.children.length?"none":"";const composer=document.querySelector(".composer");if(composer)composer.style.display="";}
+nav.addEventListener("click",openPanel);panel.querySelector(".external-services-back").addEventListener("click",closePanel);panel.querySelector(".external-services-refresh").addEventListener("click",loadServices);searchInput.addEventListener("input",render);
 })();
