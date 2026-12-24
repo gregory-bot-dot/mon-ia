@@ -69,7 +69,10 @@ export async function handleProviderManagement(request, env, auth, cors) {
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
         env.DB.prepare("SELECT id,provider_id,display_name,key_last4,status,last_tested_at,last_test_status FROM ai_provider_credentials WHERE owner_user_id=? ORDER BY created_at DESC").bind(userId).all()
       ]);
-      return reply({ providers: providers.results || [], models: models.results || [], credentials: credentials.results || [] }, 200, cors);
+      const runtimeCredentials = [];
+      if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
+      if (env.OPENROUTER_API_KEY) runtimeCredentials.push({ provider_id: "openrouter", display_name: "Clé Worker (secret)", key_last4: String(env.OPENROUTER_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
+      return reply({ providers: providers.results || [], models: models.results || [], credentials: credentials.results || [], runtimeCredentials }, 200, cors);
     } catch {
       return reply({ error: "Impossible de lire le gestionnaire de fournisseurs.", code: "PROVIDER_STORAGE_READ_FAILED" }, 500, cors);
     }
