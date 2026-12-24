@@ -13,6 +13,49 @@ async function decrypt(value,secret) {
   const clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:b64decode(iv)},key,b64decode(data));
   return new TextDecoder().decode(clear);
 }
+
+async function fetchServiceJson(url,options={},timeout=10000) {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),timeout);
+  try {
+    const response=await fetch(url,{...options,signal:controller.signal});
+    if(!response.ok) throw new Error("upstream_"+response.status);
+    return await response.json();
+  } finally { clearTimeout(timer); }
+}
+async function executeManualService(service,body) {
+  const name=String(service.name||"").toLowerCase();
+  if(name.includes("open-meteo")||name.includes("open meteo")) {
+    const latitude=Number(body.latitude),longitude=Number(body.longitude);
+    if(!Number.isFinite(latitude)||latitude < -90||latitude > 90||!Number.isFinite(longitude)||longitude < -180||longitude > 180) return {error:"Coordonnées latitude/longitude invalides.",status:400};
+    const params=new URLSearchParams({latitude:String(latitude),longitude:String(longitude),current:"temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m",daily:"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max",forecast_days:String(Math.min(7,Math.max(1,Number(body.forecast_days)||3))),timezone:"auto"});
+    const data=await fetchServiceJson("https://api.open-meteo.com/v1/forecast?"+params.toString());
+    return {success:true,service:"open-meteo",data};
+  }
+  if(name.includes("géoplateforme")||name.includes("geoplateforme")||name.includes("ign")) {
+    const query=typeof body.query==="string"?body.query.trim().slice(0,200):"";
+    if(!query) return {error:"Adresse ou lieu manquant.",status:400};
+    const params=new URLSearchParams({q:query,limit:"5",index:"address"});
+    const data=await fetchServiceJson("https://data.geopf.fr/geocodage/search?"+params.toString());
+    return {success:true,service:"geoplateforme-ign",results:(data.features||[]).slice(0,5).map(feature=>({label:feature.properties?.label||"",score:feature.properties?.score||0,postcode:feature.properties?.postcode||"",city:feature.properties?.city||"",latitude:feature.geometry?.coordinates?.[1]??null,longitude:feature.geometry?.coordinates?.[0]??null}))};
+  }
+  if(name.includes("open food facts")||name.includes("openfoodfacts")) {
+    const barcode=typeof body.barcode==="string"?body.barcode.trim():"";
+    const query=typeof body.query==="string"?body.query.trim().slice(0,120):"";
+    if(barcode) {
+      if(!/^\\d{8,14}$/.test(barcode)) return {error:"Code-barres invalide.",status:400};
+      const data=await fetchServiceJson("https://world.openfoodfacts.org/api/v3/product/"+encodeURIComponent(barcode)+".json",{headers:{"User-Agent":"ANGUS/1.0 (AI assistant)","Accept":"application/json"}});
+      const p=data.product||{};
+      return {success:true,service:"open-food-facts",product:{code:p.code||barcode,name:p.product_name||"",brands:p.brands||"",quantity:p.quantity||"",nutriscore:p.nutriscore_grade||null,ingredients:p.ingredients_text||"",allergens:p.allergens||"",image:p.image_url||""},status:data.status};
+    }
+    if(!query) return {error:"Nom de produit ou code-barres manquant.",status:400};
+    const params=new URLSearchParams({search_terms:query,page_size:"5",fields:"code,product_name,brands,quantity,nutriscore_grade,ingredients_text,image_url"});
+    const data=await fetchServiceJson("https://world.openfoodfacts.org/api/v2/search?"+params.toString(),{headers:{"User-Agent":"ANGUS/1.0 (AI assistant)","Accept":"application/json"}});
+    return {success:true,service:"open-food-facts",products:(data.products||[]).slice(0,5).map(p=>({code:p.code||"",name:p.product_name||"",brands:p.brands||"",quantity:p.quantity||"",nutriscore:p.nutriscore_grade||null,ingredients:p.ingredients_text||"",image:p.image_url||""}))};
+  }
+  return null;
+}
+
 export async function handleApplicationServiceAccess(request,env,cors) {
   const url=new URL(request.url);
   const base="/api/v1/apps/angus/services";
@@ -34,6 +77,13 @@ export async function handleApplicationServiceAccess(request,env,cors) {
     service=await env.DB.prepare("SELECT s.id,s.name,s.source,s.external_id,s.owner_user_id FROM ai_application_service_grants g JOIN ai_external_services s ON s.id=g.service_id WHERE s.id=? AND g.app_id='angus' AND g.enabled=1 AND s.review_status='verified' LIMIT 1").bind(serviceId).first();
   } catch { return out({error:"Vérification des autorisations impossible."},503,cors); }
   if(!service) return out({error:"Service non autorisé pour ANGUS."},403,cors);
+  if(service.source==="manual") {
+    try {
+      const result=await executeManualService(service,body);
+      if(result?.error) return out({error:result.error},result.status||400,cors);
+      if(result) return out(result,200,cors);
+    } catch { return out({error:"Le service externe est momentanément indisponible ou a dépassé le délai."},502,cors); }
+  }
   if(service.source==="freepublicapis" && service.name==="Zippopotamus Zip Code API") {
     const country=String(body.country_code||"").trim().toLowerCase();
     const postal=String(body.postal_code||"").trim();
