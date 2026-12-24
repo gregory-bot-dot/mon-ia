@@ -27,3 +27,23 @@
 .external-services .tavily-key-status[data-state="success"] { border-color: #278b68; color: #8ce2bf; }
 .external-services .tavily-key-status[data-state="error"] { border-color: #a45b5b; color: #ffb0b0; }
 .external-services .tavily-key-status[data-state="pending"] { border-color: #5478a8; color: #b7d4ff; }
+
+/* Interface unifiée du registre Services API. */
+.service-section{margin:18px 0;padding:15px;border:1px solid #2c3b59;border-radius:12px;background:#101c30}
+.service-section h3{margin:0 0 7px;font-size:16px}
+.service-section>p,.service-form-hint{color:#9aaccb;font-size:12px}
+.manual-service-form{display:grid;gap:10px;margin-top:12px}
+.manual-service-form label{display:grid;gap:6px;color:#cbd7ef;font-size:13px}
+.manual-service-form input,.manual-service-form select,.manual-service-form textarea,.service-card-key input{box-sizing:border-box;width:100%;min-width:0;padding:11px;border:1px solid #405170;border-radius:8px;color:#eef4ff;background:#0d1729;font:inherit}
+.manual-service-form button,.external-services-list-head button,.service-card-key button{padding:10px 12px;border:1px solid #36dba0;border-radius:8px;color:#72e8bd;background:#12283a;font-weight:700}
+.manual-service-form button:disabled,.service-card-key button:disabled{opacity:.6}
+.manual-service-form [hidden]{display:none!important}
+.service-form-hint{margin:0;line-height:1.45}
+.external-services-list-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.external-services-list-head h3{margin:0}
+.external-services-list-head p{margin:5px 0 0}
+#providerManagerMount .provider-manager{margin-top:12px}
+#providerManagerMount .provider-close{display:none}
+.service-card-key{display:flex;gap:8px;margin-top:12px}
+.service-card-key input{flex:1;min-width:0}
+@media(max-width:600px){.service-card-key{flex-direction:column}.service-section{padding:12px}}
