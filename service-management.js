@@ -11,7 +11,7 @@ export async function handleServiceManagement(request,env,auth,cors) {
   if (!env.DB) return out({error:"Base D1 indisponible."},503,cors);
   if (request.method==="GET" && url.pathname==="/api/v1/services") {
     try {
-      const rows=await env.DB.prepare("SELECT s.id,s.source,s.external_id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type,s.listed_health,s.review_status,s.discovered_at,s.reviewed_at,s.raw_json,COALESCE(g.enabled,0) AS angus_enabled FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.owner_user_id=? ORDER BY s.discovered_at DESC LIMIT 300").bind(userId).all();
+      const rows=await env.DB.prepare("SELECT s.id,s.source,s.external_id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type,s.listed_health,s.review_status,s.discovered_at,s.reviewed_at,s.raw_json,COALESCE(g.enabled,0) AS angus_enabled FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.owner_user_id=? AND s.source IN ('manual','builtin') ORDER BY s.discovered_at DESC LIMIT 300").bind(userId).all();
       return out({services:rows.results||[]},200,cors);
     } catch { return out({error:"Registre API indisponible. Applique d'abord la migration D1 0002."},503,cors); }
   }
