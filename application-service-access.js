@@ -43,7 +43,7 @@ async function executeManualService(service,body) {
     const barcode=typeof body.barcode==="string"?body.barcode.trim():"";
     const query=typeof body.query==="string"?body.query.trim().slice(0,120):"";
     if(barcode) {
-      if(!/^\\d{8,14}$/.test(barcode)) return {error:"Code-barres invalide.",status:400};
+      if(!/^\d{8,14}$/.test(barcode)) return {error:"Code-barres invalide.",status:400};
       const data=await fetchServiceJson("https://world.openfoodfacts.org/api/v3/product/"+encodeURIComponent(barcode)+".json",{headers:{"User-Agent":"ANGUS/1.0 (AI assistant)","Accept":"application/json"}});
       const p=data.product||{};
       return {success:true,service:"open-food-facts",product:{code:p.code||barcode,name:p.product_name||"",brands:p.brands||"",quantity:p.quantity||"",nutriscore:p.nutriscore_grade||null,ingredients:p.ingredients_text||"",allergens:p.allergens||"",image:p.image_url||""},status:data.status};
