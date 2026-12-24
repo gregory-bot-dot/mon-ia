@@ -16,7 +16,7 @@
     button.disabled=true; button.textContent="Ajout…";
     try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Ajout impossible.");catalogForm.reset();catalogForm.hidden=true;document.getElementById("providerStatus").textContent="Fournisseur ajouté. Ajoutez maintenant sa clé API.";await loadProviders();}
     catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
-    finally{button.disabled=false;button.textContent="Ajouter au catalogue";}
+    finally{button.disabled=false;button.textContent="Ajouter le fournisseur";}
   });
   function escapeText(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
   async function loadProviders(){
