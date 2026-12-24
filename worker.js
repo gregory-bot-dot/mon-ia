@@ -630,9 +630,17 @@ export default {
 
         // AUTHENTIFICATION
     const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
+    const isAngusServiceRoute = url.pathname === "/api/v1/apps/angus/services" || url.pathname === "/api/v1/apps/angus/services/execute";
     let auth;
 
-    if (isFamilyHubRoute) {
+    if (isAngusServiceRoute) {
+      const expected = env.ANGUS_SERVICE_TOKEN;
+      const supplied = request.headers.get("Authorization") || "";
+      if (!expected || supplied !== "Bearer " + expected) {
+        return json({ error: "Accès ANGUS refusé." }, 401, cors);
+      }
+      auth = { ok: true, app_id: "angus" };
+    } else if (isFamilyHubRoute) {
       const expected = env.FAMILY_HUB_SERVICE_TOKEN;
       const supplied = request.headers.get("Authorization") || "";
       if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405, cors);
@@ -653,10 +661,30 @@ export default {
       );
     }
 
+    if (isAngusServiceRoute) {
+      const { handleApplicationServiceAccess } = await import("./application-service-access.js");
+      const response = await handleApplicationServiceAccess(request, env, cors);
+      if (response) return response;
+    }
+
+    // Gestionnaire des clés API de services non-IA (ex. Tavily).
+    if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/service-credentials")) {
+      const { handleServiceCredentialManagement } = await import("./service-credentials.js");
+      const response = await handleServiceCredentialManagement(request, env, auth, cors);
+      if (response) return response;
+    }
+
     // Gestionnaire fournisseurs : réservé aux sessions Firebase utilisateur.
     if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/providers")) {
       const { handleProviderManagement } = await import("./provider-management.js");
       const response = await handleProviderManagement(request, env, auth, cors);
+      if (response) return response;
+    }
+
+    // Gestionnaire des services API non-IA.
+    if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/services")) {
+      const { handleServiceManagement } = await import("./service-management.js");
+      const response = await handleServiceManagement(request, env, auth, cors);
       if (response) return response;
     }
 
