@@ -55,9 +55,28 @@ export async function handleServiceCredentialManagement(request, env, auth, cors
   } catch {
     return reply({ error: "Initialisation automatique de la table Tavily impossible dans la base de production AI HUB." }, 503, cors);
   }
-  if (url.pathname !== "/api/v1/service-credentials/tavily" &&
-      url.pathname !== "/api/v1/service-credentials/tavily/test") {
-    return reply({ error: "Service non pris en charge." }, 404, cors);
+  const credentialMatch=new RegExp("^/api/v1/service-credentials/([^/]+)(/test)?$").exec(url.pathname);
+  if(!credentialMatch)return reply({error:"Service non pris en charge."},404,cors);
+  const serviceId=decodeURIComponent(credentialMatch[1]),isTest=Boolean(credentialMatch[2]);
+  if(serviceId!=="tavily"){
+    const owned=await env.DB.prepare("SELECT id FROM ai_external_services WHERE id=? AND owner_user_id=?").bind(serviceId,userId).first();
+    if(!owned)return reply({error:"Service introuvable ou non autorisé."},404,cors);
+    if(request.method==="GET"&&!isTest){
+      const row=await env.DB.prepare("SELECT id,key_last4,status,last_tested_at,last_test_status FROM ai_service_credentials WHERE service_id=? AND owner_user_id=?").bind(serviceId,userId).first();
+      return reply({credential:row||null},200,cors);
+    }
+    if(request.method==="POST"&&isTest)return reply({error:"Le test automatique n’est pas encore configuré pour ce service. La clé reste enregistrée et chiffrée."},409,cors);
+    if(request.method==="POST"&&!isTest){
+      let body;try{body=await request.json();}catch{return reply({error:"JSON invalide."},400,cors);}
+      const apiKey=typeof body.apiKey==="string"?body.apiKey.trim():"";
+      if(!apiKey||apiKey.length>4096)return reply({error:"Clé API invalide."},400,cors);
+      try{
+        const encrypted=await encrypt(apiKey,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY),id=crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO ai_service_credentials (id,service_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,last_test_status,created_at,updated_at) VALUES (?,?,?, ?,1,?,'pending','untested',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(service_id,owner_user_id) DO UPDATE SET id=excluded.id,encrypted_api_key=excluded.encrypted_api_key,key_last4=excluded.key_last4,status='pending',last_test_status='untested',last_tested_at=NULL,updated_at=CURRENT_TIMESTAMP").bind(id,serviceId,userId,encrypted,apiKey.slice(-4)).run();
+        return reply({success:true,keyLast4:apiKey.slice(-4),status:"pending",message:"Clé enregistrée et chiffrée dans AI HUB."},201,cors);
+      }catch(error){return reply({error:error.message==="Secret de chiffrement absent ou trop court."?error.message:"Enregistrement chiffré impossible."},503,cors);}
+    }
+    return reply({error:"Méthode non autorisée."},405,cors);
   }
   if (request.method === "GET" && url.pathname.endsWith("/tavily")) {
     try {
