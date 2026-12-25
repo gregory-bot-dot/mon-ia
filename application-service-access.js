@@ -35,9 +35,12 @@ async function executeManualService(service,body) {
   if(name.includes("géoplateforme")||name.includes("geoplateforme")||name.includes("ign")) {
     const query=typeof body.query==="string"?body.query.trim().slice(0,200):"";
     if(!query) return {error:"Adresse ou lieu manquant.",status:400};
-    const params=new URLSearchParams({q:query,limit:"5",index:"address"});
+    const index=body.index==="poi"?"poi":"address";
+    const category=index==="poi"&&typeof body.category==="string"&&/^[a-z_]{2,40}$/.test(body.category)?body.category:"";
+    const params=new URLSearchParams({q:query,limit:"5",index});
+    if(category) params.set("category",category);
     const data=await fetchServiceJson("https://data.geopf.fr/geocodage/search?"+params.toString());
-    return {success:true,service:"geoplateforme-ign",results:(data.features||[]).slice(0,5).map(feature=>({label:feature.properties?.label||"",score:feature.properties?.score||0,postcode:feature.properties?.postcode||"",city:feature.properties?.city||"",latitude:feature.geometry?.coordinates?.[1]??null,longitude:feature.geometry?.coordinates?.[0]??null}))};
+    return {success:true,service:"geoplateforme-ign",index,category:category||null,results:(data.features||[]).slice(0,5).map(feature=>({label:feature.properties?.label||"",score:feature.properties?.score||0,postcode:feature.properties?.postcode||"",city:feature.properties?.city||"",latitude:feature.geometry?.coordinates?.[1]??null,longitude:feature.geometry?.coordinates?.[0]??null}))};
   }
   if(name.includes("open food facts")||name.includes("openfoodfacts")) {
     const barcode=typeof body.barcode==="string"?body.barcode.trim():"";
