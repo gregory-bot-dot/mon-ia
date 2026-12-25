@@ -40,7 +40,7 @@ async function executeManualService(service,body) {
     const params=new URLSearchParams({q:query,limit:"5",index});
     if(category) params.set("category",category);
     const data=await fetchServiceJson("https://data.geopf.fr/geocodage/search?"+params.toString());
-    return {success:true,service:"geoplateforme-ign",index,category:category||null,results:(data.features||[]).slice(0,5).map((feature,i)=>({label:feature.properties?.label||"",score:feature.properties?.score||0,postcode:feature.properties?.postcode||"",city:feature.properties?.city||"",latitude:feature.geometry?.coordinates?.[1]??null,longitude:feature.geometry?.coordinates?.[0]??null,...(i===0?{debug_properties:Object.keys(feature.properties||{}),debug_sample:Object.fromEntries(Object.entries(feature.properties||{}).slice(0,30).map(([key,value])=>[key,typeof value==="string"?value.slice(0,300):value]))}:{})}))};
+    return {success:true,service:"geoplateforme-ign",index,category:category||null,results:(data.features||[]).slice(0,5).map(feature=>({label:(Array.isArray(feature.properties?.name)?feature.properties.name[0]:feature.properties?.name)||feature.properties?.toponym||feature.properties?.label||"",score:feature.properties?.score||0,postcode:feature.properties?.postcode||"",city:feature.properties?.city||"",latitude:feature.geometry?.coordinates?.[1]??null,longitude:feature.geometry?.coordinates?.[0]??null}))};
   }
   if(name.includes("open food facts")||name.includes("openfoodfacts")) {
     const barcode=typeof body.barcode==="string"?body.barcode.trim():"";
