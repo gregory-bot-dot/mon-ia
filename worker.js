@@ -773,7 +773,7 @@ export default {
         }
 
         const video = tikwmResult.data || {};
-        const captionFieldNames = ["title", "desc", "description", "caption", "text"]
+        const captionFieldNames = ["title", "content_desc", "desc", "description", "caption", "text"]
           .filter(key => typeof video[key] === "string" && video[key].trim());
         const captionParts = captionFieldNames.map(key => video[key]);
         const caption = [...new Set(captionParts.map(value => value.trim()))].join("\n");
