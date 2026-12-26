@@ -773,17 +773,15 @@ export default {
         }
 
         const video = tikwmResult.data || {};
-        const captionParts = [
-          video.title,
-          video.desc,
-          video.description,
-          video.caption,
-          video.text
-        ].filter(value => typeof value === "string" && value.trim());
+        const captionFieldNames = ["title", "desc", "description", "caption", "text"]
+          .filter(key => typeof video[key] === "string" && video[key].trim());
+        const captionParts = captionFieldNames.map(key => video[key]);
         const caption = [...new Set(captionParts.map(value => value.trim()))].join("\n");
         meta = {
           title: String(video.title || "").trim(),
           caption,
+          tikwm_fields: Object.keys(video),
+          caption_fields: captionFieldNames,
           author: video.author && video.author.unique_id ? video.author.unique_id : "",
           cover_url: video.cover || "",
           video_url: video.hdplay || video.play || "",
