@@ -861,7 +861,8 @@ export default {
         );
         groqForm.append("model", "whisper-large-v3-turbo");
         groqForm.append("language", "fr");
-        groqForm.append("response_format", "json");
+        groqForm.append("response_format", "verbose_json");
+        groqForm.append("timestamp_granularities[]", "segment");
 
         const groqResponse = await fetch(
           "https://api.groq.com/openai/v1/audio/transcriptions",
@@ -895,6 +896,13 @@ export default {
         return json({
           meta,
           text: String(transcription.text || "").trim(),
+          segments: Array.isArray(transcription.segments)
+            ? transcription.segments.map(segment => ({
+                start: Number(segment.start) || 0,
+                end: Number(segment.end) || 0,
+                text: String(segment.text || "").trim()
+              })).filter(segment => segment.text)
+            : [],
           language: "fr",
           model: "whisper-large-v3-turbo",
           source: "groq"
