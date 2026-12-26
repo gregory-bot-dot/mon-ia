@@ -689,6 +689,116 @@ export default {
     }
 
     // ========================================
+    // TEST TEMPORAIRE — TRANSCRIPTION D'UNE VIDEO MP4 TIKTOK
+    // Reçoit une URL MP4 TikTok CDN et envoie le fichier à Groq Whisper.
+    // Cette route est indépendante de TikWM et de /tiktok/transcribe.
+    // ========================================
+    if (url.pathname === "/tiktok/transcribe-video-test") {
+      if (request.method !== "POST") {
+        return json({ error: "Méthode non autorisée." }, 405, cors);
+      }
+
+      try {
+        const body = await request.json();
+        const videoUrl = String(body.video_url || "").trim();
+        let parsed;
+
+        try {
+          parsed = new URL(videoUrl);
+        } catch {
+          return json({ error: "URL MP4 invalide." }, 400, cors);
+        }
+
+        const host = parsed.hostname.toLowerCase();
+        if (
+          parsed.protocol !== "https:" ||
+          !(host === "tiktok.com" || host.endsWith(".tiktok.com")) ||
+          !parsed.pathname.includes("/video/")
+        ) {
+          return json({ error: "Seules les URL vidéo HTTPS du CDN TikTok sont acceptées." }, 400, cors);
+        }
+
+        if (!env.GROQ_API_KEY) {
+          return json({ error: "Clé Groq absente dans Cloudflare." }, 503, cors);
+        }
+
+        const videoResponse = await fetch(parsed.toString(), {
+          headers: { "User-Agent": "Mozilla/5.0" }
+        });
+
+        if (!videoResponse.ok) {
+          return json({ error: "Téléchargement de la vidéo impossible (HTTP " + videoResponse.status + ")." }, 502, cors);
+        }
+
+        const declaredSize = Number(videoResponse.headers.get("content-length") || 0);
+        if (declaredSize > 25 * 1024 * 1024) {
+          return json({ error: "La vidéo dépasse la limite Groq de 25 Mo." }, 413, cors);
+        }
+
+        const videoBytes = await videoResponse.arrayBuffer();
+        if (!videoBytes.byteLength) {
+          return json({ error: "Le fichier vidéo est vide." }, 502, cors);
+        }
+        if (videoBytes.byteLength > 25 * 1024 * 1024) {
+          return json({ error: "La vidéo dépasse la limite Groq de 25 Mo." }, 413, cors);
+        }
+
+        const groqForm = new FormData();
+        groqForm.append(
+          "file",
+          new Blob([videoBytes], { type: "video/mp4" }),
+          "tiktok-video.mp4"
+        );
+        groqForm.append("model", "whisper-large-v3-turbo");
+        groqForm.append("language", "fr");
+        groqForm.append("response_format", "verbose_json");
+        groqForm.append("timestamp_granularities[]", "segment");
+
+        const groqResponse = await fetch(
+          "https://api.groq.com/openai/v1/audio/transcriptions",
+          {
+            method: "POST",
+            headers: { Authorization: "Bearer " + env.GROQ_API_KEY },
+            body: groqForm
+          }
+        );
+
+        if (!groqResponse.ok) {
+          const detail = await groqResponse.text();
+          return json({
+            error: groqResponse.status === 429
+              ? "Limite gratuite Groq atteinte."
+              : "Groq n'a pas pu transcrire la vidéo.",
+            status: groqResponse.status,
+            detail: detail.slice(0, 300),
+            video_size: videoBytes.byteLength
+          }, groqResponse.status === 429 ? 429 : 502, cors);
+        }
+
+        const transcription = await groqResponse.json();
+        return json({
+          success: true,
+          text: String(transcription.text || "").trim(),
+          segments: Array.isArray(transcription.segments)
+            ? transcription.segments.map(segment => ({
+                start: Number(segment.start) || 0,
+                end: Number(segment.end) || 0,
+                text: String(segment.text || "").trim()
+              })).filter(segment => segment.text)
+            : [],
+          language: transcription.language || "fr",
+          model: "whisper-large-v3-turbo",
+          source: "drummerduck-mp4",
+          video_size: videoBytes.byteLength
+        }, 200, cors);
+      } catch (error) {
+        return json({
+          error: error.message || "Test de transcription vidéo impossible."
+        }, 502, cors);
+      }
+    }
+
+    // ========================================
     // RECUPERATION SECURISEE DES METADONNEES TIKTOK
     // ========================================
     // ========================================
