@@ -922,10 +922,6 @@ export default {
             error: tikwmResult.msg || "Aucune piste audio disponible pour cette vidéo."
           }, 502, cors);
         }
-        if (!env.GROQ_API_KEY) {
-          return json({ meta, error: "Clé Groq absente dans Cloudflare." }, 503, cors);
-        }
-
         let audioParsed;
         try {
           audioParsed = new URL(audioUrl);
