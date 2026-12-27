@@ -700,13 +700,13 @@ export default {
 
       try {
         const body = await request.json();
-        const videoUrl = String(body.video_url || "").trim();
+        const tiktokUrl = String(body.video_url || "").trim();
         let parsed;
 
         try {
-          parsed = new URL(videoUrl);
+          parsed = new URL(tiktokUrl);
         } catch {
-          return json({ error: "URL MP4 invalide." }, 400, cors);
+          return json({ error: "URL de publication TikTok invalide." }, 400, cors);
         }
 
         const host = parsed.hostname.toLowerCase();
@@ -715,19 +715,19 @@ export default {
           !(host === "tiktok.com" || host.endsWith(".tiktok.com")) ||
           !parsed.pathname.includes("/video/")
         ) {
-          return json({ error: "Seules les URL vidéo HTTPS du CDN TikTok sont acceptées." }, 400, cors);
+          return json({ error: "Seules les URL publiques de publication TikTok sont acceptées." }, 400, cors);
         }
 
         if (!env.GROQ_API_KEY) {
           return json({ error: "Clé Groq absente dans Cloudflare." }, 503, cors);
         }
 
-        const videoResponse = await fetch(parsed.toString(), {
-          headers: {
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-            "Referer": "https://www.tiktok.com/",
-            "Origin": "https://www.tiktok.com"
-          }
+        const downloadUrl = new URL("https://download-tktk-video.drummerduck.com/api/download");
+        downloadUrl.searchParams.set("url", parsed.toString());
+        downloadUrl.searchParams.set("quality", "720p");
+
+        const videoResponse = await fetch(downloadUrl.toString(), {
+          headers: { "Accept": "video/mp4" }
         });
 
         if (!videoResponse.ok) {
