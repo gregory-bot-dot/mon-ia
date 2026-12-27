@@ -972,48 +972,102 @@ export default {
           flac: "audio/flac"
         };
 
-        const groqForm = new FormData();
-        groqForm.append(
-          "file",
-          new Blob([audioBytes], {
-            type: mimeTypes[extension] || "audio/mpeg"
-          }),
-          "tiktok-audio." + extension
-        );
-        groqForm.append("model", "whisper-large-v3-turbo");
-        groqForm.append("language", "fr");
-        groqForm.append("response_format", "verbose_json");
-        groqForm.append("timestamp_granularities[]", "segment");
+        let transcription = null;
+        let transcriptionSource = "";
+        let groqFailure = null;
 
-        const groqResponse = await fetch(
-          "https://api.groq.com/openai/v1/audio/transcriptions",
-          {
-            method: "POST",
-            headers: {
-              Authorization: "Bearer " + env.GROQ_API_KEY
-            },
-            body: groqForm
-          }
-        );
+        if (env.GROQ_API_KEY) {
+          const groqForm = new FormData();
+          groqForm.append(
+            "file",
+            new Blob([audioBytes], {
+              type: mimeTypes[extension] || "audio/mpeg"
+            }),
+            "tiktok-audio." + extension
+          );
+          groqForm.append("model", "whisper-large-v3-turbo");
+          groqForm.append("language", "fr");
+          groqForm.append("response_format", "verbose_json");
+          groqForm.append("timestamp_granularities[]", "segment");
 
-        if (!groqResponse.ok) {
-          const detail = await groqResponse.text();
-          if (groqResponse.status === 429) {
-            return json({
-              meta,
-              error: "Limite gratuite Groq atteinte. Réessaie lorsque le quota sera réinitialisé."
-            }, 429, cors);
+          try {
+            const groqResponse = await fetch(
+              "https://api.groq.com/openai/v1/audio/transcriptions",
+              {
+                method: "POST",
+                headers: {
+                  Authorization: "Bearer " + env.GROQ_API_KEY
+                },
+                body: groqForm
+              }
+            );
+
+            if (groqResponse.ok) {
+              transcription = await groqResponse.json();
+              transcriptionSource = "groq";
+            } else {
+              const detail = await groqResponse.text();
+              if (groqResponse.status === 401 || groqResponse.status === 403) {
+                return json({
+                  meta,
+                  error: "La clé Groq configurée dans Cloudflare est refusée.",
+                  detail: detail.slice(0, 300)
+                }, 502, cors);
+              }
+              if (groqResponse.status !== 429 && groqResponse.status < 500) {
+                return json({
+                  meta,
+                  error: "Groq n’a pas pu transcrire cette piste audio.",
+                  detail: detail.slice(0, 300)
+                }, 502, cors);
+              }
+              groqFailure = "Groq HTTP " + groqResponse.status;
+            }
+          } catch (error) {
+            groqFailure = error.message || "Groq inaccessible";
           }
-          return json({
-            meta,
-            error: groqResponse.status === 401
-              ? "La clé Groq configurée dans Cloudflare est refusée."
-              : "Groq n’a pas pu transcrire cette piste audio.",
-            detail: detail.slice(0, 300)
-          }, 502, cors);
+        } else {
+          groqFailure = "Clé Groq absente";
         }
 
-        const transcription = await groqResponse.json();
+        if (!transcription) {
+          if (!env.AI || typeof env.AI.run !== "function") {
+            return json({
+              meta,
+              error: "Groq indisponible et liaison Cloudflare AI non configurée.",
+              detail: groqFailure
+            }, 503, cors);
+          }
+
+          try {
+            const bytes = new Uint8Array(audioBytes);
+            let binaryAudio = "";
+            const base64ChunkSize = 0x8000;
+            for (let offset = 0; offset < bytes.length; offset += base64ChunkSize) {
+              binaryAudio += String.fromCharCode(
+                ...bytes.subarray(offset, Math.min(offset + base64ChunkSize, bytes.length))
+              );
+            }
+            const audioBase64 = btoa(binaryAudio);
+            transcription = await env.AI.run(
+              "@cf/openai/whisper-large-v3-turbo",
+              {
+                audio: audioBase64,
+                language: "fr",
+                task: "transcribe"
+              }
+            );
+            transcriptionSource = "cloudflare-workers-ai";
+          } catch (error) {
+            return json({
+              meta,
+              error: "Groq indisponible et Cloudflare Whisper n’a pas pu prendre le relais.",
+              detail: String(error.message || error).slice(0, 300),
+              groq_error: groqFailure
+            }, 502, cors);
+          }
+        }
+
         return json({
           meta,
           text: String(transcription.text || "").trim(),
@@ -1024,9 +1078,11 @@ export default {
                 text: String(segment.text || "").trim()
               })).filter(segment => segment.text)
             : [],
-          language: "fr",
-          model: "whisper-large-v3-turbo",
-          source: "groq"
+          language: transcription.language || "fr",
+          model: transcriptionSource === "groq"
+            ? "whisper-large-v3-turbo"
+            : "@cf/openai/whisper-large-v3-turbo",
+          source: transcriptionSource
         }, 200, cors);
       } catch (error) {
         return json({
