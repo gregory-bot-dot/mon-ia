@@ -8,9 +8,9 @@ const panel=document.createElement("section");panel.id="externalServicesPanel";p
 panel.innerHTML=`
 <section class="service-section" id="tiktokVideoTest" style="border:1px solid #36506f;">
 <h3>🧪 Test temporaire — transcription vidéo TikTok</h3>
-<p>Colle ici l’URL MP4 récupérée avec DrummerDuck. La vidéo sera envoyée à Groq Whisper via le Worker AI HUB. Limite : 25 Mo.</p>
+<p>Colle ici le lien de la publication TikTok. AI HUB récupérera la vidéo en 720p via DrummerDuck, puis l’enverra à Groq Whisper. Limite : 25 Mo.</p>
 <form class="tiktok-video-test-form">
-<label>URL MP4 TikTok<textarea name="video_url" rows="3" required placeholder="https://...tiktok.com/video/..."></textarea></label>
+<label>Lien de la publication TikTok<textarea name="video_url" rows="3" required placeholder="https://www.tiktok.com/@compte/video/..."></textarea></label>
 <button type="submit">Transcrire la vidéo</button>
 <p class="tiktok-video-test-status" role="status" aria-live="polite">Prêt.</p>
 <div class="tiktok-video-test-result" hidden>
