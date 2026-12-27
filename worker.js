@@ -840,9 +840,9 @@ export default {
         let tikwmResponse = null;
         let tikwmResult = null;
         let tikwmRateLimited = false;
+        let tikwmQuotaExhausted = false;
 
-        // TikWM limite les appels rapprochés : attendre puis réessayer
-        // uniquement lorsque le fournisseur signale explicitement cette limite.
+        // Ne pas retenter lorsque TikWM confirme l'épuisement du quota journalier.
         for (let attempt = 0; attempt < 3; attempt++) {
           if (attempt > 0) {
             await new Promise(resolve =>
@@ -869,20 +869,27 @@ export default {
           const tikwmMessage = String(
             tikwmResult.msg || tikwmResult.message || ""
           );
+          tikwmQuotaExhausted = /free api limit/i.test(tikwmMessage);
           tikwmRateLimited =
             tikwmResponse.status === 429 ||
-            /free api limit|rate.?limit|too many requests/i.test(tikwmMessage);
+            /rate.?limit|too many requests/i.test(tikwmMessage);
 
-          if (!tikwmRateLimited || attempt === 2) break;
+          if (tikwmQuotaExhausted || !tikwmRateLimited || attempt === 2) break;
         }
 
-        if (!tikwmResponse || !tikwmResponse.ok && !tikwmRateLimited) {
+        if (!tikwmResponse || !tikwmResponse.ok && !tikwmRateLimited && !tikwmQuotaExhausted) {
           return json({ error: "TikWM est momentanément indisponible." }, 502, cors);
+        }
+
+        if (tikwmQuotaExhausted) {
+          return json({
+            error: "Le quota journalier gratuit de TikWM est épuisé. Aucun nouvel essai ne sera effectué."
+          }, 429, cors);
         }
 
         if (tikwmRateLimited) {
           return json({
-            error: "TikWM limite temporairement les demandes. Trois tentatives espacées ont été effectuées. Attends 20 à 30 secondes puis réessaie."
+            error: "TikWM limite temporairement les demandes après plusieurs tentatives espacées. Réessaie plus tard."
           }, 429, cors);
         }
 
