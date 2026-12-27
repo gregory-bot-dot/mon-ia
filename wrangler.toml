@@ -9,3 +9,6 @@ binding = "DB"
 database_name = "ai-hub-providers"
 database_id = "6bd4ad7c-15ab-41c3-a126-b0be5c9a1b38"
 migrations_dir = "migrations"
+
+[ai]
+binding = "AI"
