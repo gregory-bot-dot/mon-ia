@@ -190,7 +190,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
     const id = crypto.randomUUID();
     await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'disabled',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
       .bind(id, providerId, userId, encrypted, apiKey.slice(-4), displayName || provider.name).run();
-    return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "pending", message: CATALOG[providerId] ? "Clé enregistrée. Testez la connexion avant activation." : "Clé enregistrée. Fournisseur personnalisé : gratuité à vérifier avant toute activation." } }, 201, cors);
+    return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "disabled", message: CATALOG[providerId] ? "Clé enregistrée. Testez la connexion avant activation." : "Clé enregistrée. Fournisseur personnalisé : gratuité à vérifier avant toute activation." } }, 201, cors);
   } catch (error) {
     return reply({ error: error.message === "Le secret de chiffrement doit contenir au moins 32 caractères aléatoires." ? error.message : "Enregistrement sécurisé impossible." }, 500, cors);
   }
