@@ -24,6 +24,7 @@ const PROVIDERS = {
 function eligibleForFallback(error) {
   if (error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError") return true;
   const status = Number(error?.status);
+  if (status === 400 && error?.providerCode === "tool_use_failed") return true;
   return status === 408 || status === 429 || status >= 500;
 }
 
