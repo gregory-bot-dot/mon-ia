@@ -630,7 +630,8 @@ export default {
 
         // AUTHENTIFICATION
     const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
-    const isAngusServiceRoute = url.pathname === "/api/v1/apps/angus/services" || url.pathname === "/api/v1/apps/angus/services/execute";
+    const isAngusAICompletionRoute = url.pathname === "/api/v1/apps/angus/ai/complete";
+    const isAngusServiceRoute = isAngusAICompletionRoute || url.pathname === "/api/v1/apps/angus/services" || url.pathname === "/api/v1/apps/angus/services/execute";
     let auth;
 
     if (isAngusServiceRoute) {
@@ -659,6 +660,19 @@ export default {
         auth.status,
         cors
       );
+    }
+
+    if (isAngusAICompletionRoute) {
+      const delegatedToken = request.headers.get("X-Firebase-ID-Token") || "";
+      if (!env.FIREBASE_API_KEY || !delegatedToken) {
+        return json({ error: "Identité utilisateur déléguée absente." }, 401, cors);
+      }
+      const delegatedUser = await lookupFirebase(delegatedToken, env.FIREBASE_API_KEY);
+      if (!delegatedUser || !delegatedUser.localId) {
+        return json({ error: "Jeton Firebase utilisateur invalide." }, 401, cors);
+      }
+      const { handleAngusAICompletion } = await import("./angus-ai-completion.js");
+      return await handleAngusAICompletion(request, env, cors, delegatedUser.localId);
     }
 
     if (isAngusServiceRoute) {
