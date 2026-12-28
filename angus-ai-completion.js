@@ -62,12 +62,36 @@ function buildMessages(input) {
       }
     }
   }
-  messages.push({ role: "user", content: input.message });
+  const images = Array.isArray(input.images) ? input.images.slice(0, 3) : [];
+  const validImages = images.filter((image) =>
+    image && typeof image.mimeType === "string" &&
+    ["image/jpeg", "image/png", "image/webp"].includes(image.mimeType) &&
+    typeof image.data === "string" &&
+    image.data.length > 0 &&
+    image.data.length <= 7000000
+  );
+  if (input.mode === "image_analysis" && validImages.length) {
+    messages.push({
+      role: "user",
+      content: [
+        { type: "text", text: input.message },
+        ...validImages.map((image) => ({
+          type: "image_url",
+          image_url: { url: "data:" + image.mimeType + ";base64," + image.data },
+        })),
+      ],
+    });
+  } else {
+    messages.push({ role: "user", content: input.message });
+  }
   return messages;
 }
 
-async function callProvider(providerId, apiKey, messages) {
+async function callProvider(providerId, apiKey, messages, mode) {
   const provider = PROVIDERS[providerId];
+  const model = mode === "image_analysis" && provider.visionModel
+    ? provider.visionModel
+    : provider.model;
   const response = await fetch(provider.endpoint, {
     method: "POST",
     headers: {
@@ -76,7 +100,7 @@ async function callProvider(providerId, apiKey, messages) {
       ...(providerId === "openrouter" ? { "X-Title": "AI HUB · ANGUS" } : {}),
     },
     body: JSON.stringify({
-      model: provider.model,
+      model,
       messages,
       stream: false,
       temperature: 0.2,
@@ -134,7 +158,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   let input;
   try {
     const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > 1_000_000) {
+    if (new TextEncoder().encode(raw).byteLength > 8_000_000) {
       return new Response(JSON.stringify({ error: "Requête IA trop volumineuse." }), {
         status: 413,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
@@ -166,20 +190,27 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),
   ]);
-  const primaryId = groqKey ? "groq" : openrouterKey ? "openrouter" : null;
+  const imageMode = input.mode === "image_analysis" && Array.isArray(input.images) && input.images.length > 0;
+  const primaryId = imageMode
+    ? (openrouterKey ? "openrouter" : null)
+    : (groqKey ? "groq" : openrouterKey ? "openrouter" : null);
   if (!primaryId) {
     return new Response(JSON.stringify({ error: "Aucun fournisseur IA actif et testé n'est disponible dans AI HUB pour cet utilisateur.", code: "AI_PROVIDER_NOT_CONFIGURED" }), {
       status: 503,
       headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
     });
   }
-  const fallbackId = primaryId === "groq" && openrouterKey ? "openrouter" : null;
+  const fallbackId = !imageMode && primaryId === "groq" && openrouterKey ? "openrouter" : null;
   const keys = { groq: groqKey, openrouter: openrouterKey };
   const messages = buildMessages(input);
   let usedProvider = primaryId;
+  let usedModel = imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model;
   let content;
   try {
-    content = await callProvider(primaryId, keys[primaryId], messages);
+    content = await callProvider(primaryId, keys[primaryId], messages, input.mode);
+    usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
+      ? PROVIDERS[primaryId].visionModel
+      : PROVIDERS[primaryId].model;
   } catch (error) {
     if (!fallbackId || !eligibleForFallback(error)) {
       const status = Number(error?.status) || 502;
@@ -191,7 +222,10 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     }
     usedProvider = fallbackId;
     try {
-      content = await callProvider(fallbackId, keys[fallbackId], messages);
+      content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode);
+      usedModel = input.mode === "image_analysis" && PROVIDERS[fallbackId].visionModel
+        ? PROVIDERS[fallbackId].visionModel
+        : PROVIDERS[fallbackId].model;
     } catch (fallbackError) {
       console.error("[AI_HUB_ANGUS_AI] fallback provider failed", {
         primary: primaryId,
@@ -208,7 +242,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     status: "success",
     content,
     provider: usedProvider,
-    model: PROVIDERS[usedProvider].model,
+    model: usedModel,
     fallbackUsed: usedProvider !== primaryId,
   }), {
     status: 200,
