@@ -34,7 +34,7 @@
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(k.runtime||!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||k.last_test_status!=="success"?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id)+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button>')+'</div>').join("")+'</article>';
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(k.runtime||!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||k.last_test_status!=="success"?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id)+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'</div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
@@ -45,7 +45,8 @@
         event.preventDefault(); event.stopPropagation();
         const credentialId=button.dataset.credentialId, granted=button.dataset.granted==="1";
         button.disabled=true; button.textContent="Mise à jour…";
-        status.textContent="Enregistrement de l’autorisation ANGUS…";
+        const feedback=button.parentElement.querySelector(".provider-grant-feedback");
+        if(feedback) feedback.textContent="Contact du Worker AI HUB…";
         try{
           const headers=await getAuthHeaders();
           const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/apps/angus",{
@@ -62,9 +63,13 @@
           if(isGranted===granted) throw new Error("Le Worker a répondu, mais la liste ne confirme pas le nouvel état de l’autorisation.");
           button.dataset.granted=isGranted?"1":"0";
           button.textContent=isGranted?"Retirer l’accès ANGUS":"Autoriser ANGUS";
-          status.textContent=isGranted?"Accès ANGUS autorisé et vérifié.":"Accès ANGUS retiré et vérifié.";
+          const message=isGranted?"Accès ANGUS autorisé et vérifié.":"Accès ANGUS retiré et vérifié.";
+          status.textContent=message;
+          if(feedback) feedback.textContent=message;
         }catch(error){
-          status.textContent="Autorisation ANGUS : "+error.message;
+          const message="ÉCHEC ANGUS : "+(error&&error.message?error.message:String(error));
+          status.textContent=message;
+          if(feedback) feedback.textContent=message;
           button.textContent=granted?"Retirer l’accès ANGUS":"Autoriser ANGUS";
         }finally{button.disabled=false;}
       }));
