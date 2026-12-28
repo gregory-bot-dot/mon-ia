@@ -34,12 +34,27 @@
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+'</div>').join("")+'</article>';
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(k.runtime||k.status!=="active"||k.last_test_status!=="success"?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id)+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button>')+'</div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
         try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});const result=await response.json();if(!response.ok)throw new Error(result.message||result.error||"Test échoué.");status.textContent=result.message;await loadProviders();}
         catch(error){status.textContent="Test : "+error.message;await loadProviders();}
+      }));
+      content.querySelectorAll(".provider-angus-grant").forEach(button=>button.addEventListener("click",async()=>{
+        const credentialId=button.dataset.credentialId, granted=button.dataset.granted==="1";
+        button.disabled=true; button.textContent="Mise à jour…";
+        try{
+          const headers=await getAuthHeaders();
+          const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/apps/angus",{
+            method:granted?"DELETE":"POST",
+            headers:{Authorization:headers.Authorization}
+          });
+          const result=await response.json();
+          if(!response.ok) throw new Error(result.error||"Modification impossible.");
+          status.textContent=granted?"Accès ANGUS retiré.":"Accès ANGUS autorisé.";
+          await loadProviders();
+        }catch(error){status.textContent="Autorisation ANGUS : "+error.message;await loadProviders();}
       }));
     }catch(error){status.textContent="Impossible de charger : "+error.message;}
   }
