@@ -67,7 +67,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
       const [providers, models, credentials] = await Promise.all([
         env.DB.prepare("SELECT id,name,status,endpoint,protocol FROM ai_providers ORDER BY name").all(),
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
-        env.DB.prepare("SELECT id,provider_id,display_name,key_last4,status,last_tested_at,last_test_status FROM ai_provider_credentials WHERE owner_user_id=? ORDER BY created_at DESC").bind(userId).all()
+        env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
       ]);
       const runtimeCredentials = [];
       if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
@@ -135,6 +135,37 @@ export async function handleProviderManagement(request, env, auth, cors) {
       return reply({error:"Test de connexion impossible.",code:"PROVIDER_TEST_FAILED"},500,cors);
     }
   }
+  const angusGrantMatch = url.pathname.match(/^\/api\/v1\/providers\/credentials\/([^/]+)\/apps\/angus$/);
+  if (angusGrantMatch && (request.method === "POST" || request.method === "DELETE")) {
+    const credentialId = angusGrantMatch[1];
+    try {
+      const credential = await env.DB.prepare(
+        "SELECT id,status,last_test_status FROM ai_provider_credentials WHERE id=? AND owner_user_id=?"
+      ).bind(credentialId, userId).first();
+      if (!credential) return reply({ error: "Connexion introuvable." }, 404, cors);
+      if (request.method === "POST") {
+        if (credential.status !== "active" || credential.last_test_status !== "success") {
+          return reply({ error: "Testez et activez d'abord cette connexion." }, 409, cors);
+        }
+        const existing = await env.DB.prepare(
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND allow_generation=1 LIMIT 1"
+        ).bind(credentialId).first();
+        if (!existing) {
+          await env.DB.prepare(
+            "INSERT INTO ai_application_grants (id,app_id,credential_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+          ).bind(crypto.randomUUID(), credentialId).run();
+        }
+        return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: true }, 200, cors);
+      }
+      await env.DB.prepare(
+        "DELETE FROM ai_application_grants WHERE app_id='angus' AND credential_id=?"
+      ).bind(credentialId).run();
+      return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: false }, 200, cors);
+    } catch {
+      return reply({ error: "Modification de l'autorisation ANGUS impossible.", code: "APPLICATION_GRANT_FAILED" }, 500, cors);
+    }
+  }
+
   if (request.method !== "POST" || url.pathname !== "/api/v1/providers/credentials") {
     return reply({ error: "Route ou méthode non autorisée." }, 405, cors);
   }
