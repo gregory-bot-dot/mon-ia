@@ -1,6 +1,6 @@
 // Point d'entrée serveur-à-serveur pour les missions ANGUS.
-// ANGUS est authentifié par un jeton de service et transmet un jeton Firebase
-// utilisateur délégué. Les clés des fournisseurs restent dans AI HUB.
+// ANGUS est authentifié par un jeton de service et signe l'identité utilisateur
+// déjà vérifiée par son API. Les clés des fournisseurs restent dans AI HUB.
 import { getActiveProviderCredential } from "./provider-management.js";
 
 const PROVIDERS = {
@@ -11,6 +11,7 @@ const PROVIDERS = {
   openrouter: {
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     model: "openrouter/free",
+    visionModel: "nvidia/nemotron-3.5-super-vl",
   },
 };
 
