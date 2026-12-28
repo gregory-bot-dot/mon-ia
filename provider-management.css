@@ -129,3 +129,6 @@
   .external-services-head { align-items: flex-start; }
   .external-services-back { width: 100%; }
 }
+
+.provider-angus-grant { margin:7px 0 0 8px; padding:8px 11px; border:1px solid #6f8fc2; border-radius:8px; color:#dce7f8; background:#172944; font-weight:700; }
+.provider-angus-grant:disabled { opacity:.6; }
