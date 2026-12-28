@@ -87,7 +87,7 @@ function buildMessages(input) {
   return messages;
 }
 
-async function callProvider(providerId, apiKey, messages, mode) {
+async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 35000) {
   const provider = PROVIDERS[providerId];
   const model = mode === "image_analysis" && provider.visionModel
     ? provider.visionModel
@@ -105,7 +105,7 @@ async function callProvider(providerId, apiKey, messages, mode) {
       stream: false,
       temperature: 0.2,
     }),
-    signal: AbortSignal.timeout(60000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) {
     const error = new Error("AI_PROVIDER_HTTP_" + response.status);
@@ -207,7 +207,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   let usedModel = imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model;
   let content;
   try {
-    content = await callProvider(primaryId, keys[primaryId], messages, input.mode);
+    content = await callProvider(primaryId, keys[primaryId], messages, input.mode, 35000);
     usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
       ? PROVIDERS[primaryId].visionModel
       : PROVIDERS[primaryId].model;
@@ -222,7 +222,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     }
     usedProvider = fallbackId;
     try {
-      content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode);
+      content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode, 25000);
       usedModel = input.mode === "image_analysis" && PROVIDERS[fallbackId].visionModel
         ? PROVIDERS[fallbackId].visionModel
         : PROVIDERS[fallbackId].model;
