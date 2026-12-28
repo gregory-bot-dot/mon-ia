@@ -69,8 +69,13 @@ export async function handleProviderManagement(request, env, auth, cors) {
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
         env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
       ]);
-      const runtimeGrants = await env.DB.prepare("SELECT provider_id FROM ai_runtime_application_grants WHERE app_id='angus' AND enabled=1").all();
-      const runtimeGranted = new Set((runtimeGrants.results || []).map(row => row.provider_id));
+      let runtimeGranted = new Set();
+      try {
+        const runtimeGrants = await env.DB.prepare("SELECT provider_id FROM ai_runtime_application_grants WHERE app_id='angus' AND enabled=1").all();
+        runtimeGranted = new Set((runtimeGrants.results || []).map(row => row.provider_id));
+      } catch (error) {
+        console.warn("[AI_HUB_PROVIDERS] runtime grants table unavailable; showing providers without runtime grants", error?.message || "unknown");
+      }
       const runtimeCredentials = [];
       if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true, angus_granted: runtimeGranted.has("groq") });
       if (env.OPENROUTER_API_KEY) runtimeCredentials.push({ provider_id: "openrouter", display_name: "Clé Worker (secret)", key_last4: String(env.OPENROUTER_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true, angus_granted: runtimeGranted.has("openrouter") });
