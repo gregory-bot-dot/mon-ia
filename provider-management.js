@@ -69,9 +69,11 @@ export async function handleProviderManagement(request, env, auth, cors) {
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
         env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
       ]);
+      const runtimeGrants = await env.DB.prepare("SELECT provider_id FROM ai_runtime_application_grants WHERE app_id='angus' AND enabled=1").all();
+      const runtimeGranted = new Set((runtimeGrants.results || []).map(row => row.provider_id));
       const runtimeCredentials = [];
-      if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
-      if (env.OPENROUTER_API_KEY) runtimeCredentials.push({ provider_id: "openrouter", display_name: "Clé Worker (secret)", key_last4: String(env.OPENROUTER_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
+      if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true, angus_granted: runtimeGranted.has("groq") });
+      if (env.OPENROUTER_API_KEY) runtimeCredentials.push({ provider_id: "openrouter", display_name: "Clé Worker (secret)", key_last4: String(env.OPENROUTER_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true, angus_granted: runtimeGranted.has("openrouter") });
       return reply({ providers: providers.results || [], models: models.results || [], credentials: credentials.results || [], runtimeCredentials }, 200, cors);
     } catch {
       return reply({ error: "Impossible de lire le gestionnaire de fournisseurs.", code: "PROVIDER_STORAGE_READ_FAILED" }, 500, cors);
@@ -96,6 +98,37 @@ export async function handleProviderManagement(request, env, auth, cors) {
       return reply({success:true,provider:{id,name,endpoint,models}},201,cors);
     } catch { return reply({error:"Création du fournisseur impossible."},500,cors); }
   }
+  const runtimeTestMatch = url.pathname.match(/^\/api\/v1\/providers\/runtime\/(groq|openrouter)\/test$/);
+  if (request.method === "POST" && runtimeTestMatch) {
+    const providerId = runtimeTestMatch[1], provider = CATALOG[providerId], apiKey = env[providerId.toUpperCase() + "_API_KEY"];
+    if (!apiKey) return reply({ error: "Clé Worker absente dans Cloudflare." }, 503, cors);
+    try {
+      const upstream = await fetch(provider.endpoint, { method: "POST", headers: { Authorization: "Bearer " + apiKey, "Content-Type": "application/json" }, body: JSON.stringify({ model: provider.testModel, messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 1, temperature: 0 }) });
+      if (upstream.status === 401 || upstream.status === 403) return reply({ success: false, message: "Clé Worker refusée par le fournisseur." }, 401, cors);
+      if (upstream.status === 429) return reply({ success: false, message: "Clé reconnue, mais quota ou limite temporaire atteint." }, 429, cors);
+      if (!upstream.ok) return reply({ success: false, message: "Test refusé (HTTP " + upstream.status + ")." }, 502, cors);
+      return reply({ success: true, status: "success", model: provider.testModel, message: "Connexion Worker valide." }, 200, cors);
+    } catch { return reply({ success: false, message: "Fournisseur injoignable." }, 502, cors); }
+  }
+  const runtimeGrantMatch = url.pathname.match(/^\/api\/v1\/providers\/runtime\/(groq|openrouter)\/apps\/angus$/);
+  if (runtimeGrantMatch && (request.method === "POST" || request.method === "DELETE")) {
+    const providerId = runtimeGrantMatch[1], apiKey = env[providerId.toUpperCase() + "_API_KEY"];
+    if (!apiKey) return reply({ error: "Clé Worker absente dans Cloudflare." }, 503, cors);
+    try {
+      if (request.method === "POST") {
+        await env.DB.prepare("INSERT INTO ai_runtime_application_grants (id,app_id,provider_id,enabled,created_at,updated_at) VALUES (?,'angus',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(app_id,provider_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind(crypto.randomUUID(), providerId).run();
+      } else {
+        await env.DB.prepare("UPDATE ai_runtime_application_grants SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE app_id='angus' AND provider_id=?").bind(providerId).run();
+      }
+      const saved = await env.DB.prepare("SELECT enabled FROM ai_runtime_application_grants WHERE app_id='angus' AND provider_id=?").bind(providerId).first();
+      const granted = Number(saved?.enabled) === 1;
+      if (granted !== (request.method === "POST")) return reply({ error: "L’autorisation ANGUS n’a pas été conservée." }, 500, cors);
+      return reply({ success: true, app_id: "angus", provider_id: providerId, granted, verified: true }, 200, cors);
+    } catch (error) {
+      return reply({ error: "Modification de l’autorisation ANGUS impossible : " + String(error?.message || "erreur D1").slice(0, 180) }, 500, cors);
+    }
+  }
+
   const testMatch = url.pathname.match(/^\/api\/v1\/providers\/credentials\/([^/]+)\/test$/);
   if (request.method === "POST" && testMatch) {
     const credentialId = testMatch[1];
@@ -216,6 +249,11 @@ export async function getActiveProviderCredential(env, userId, providerId) {
 // Le lien app/credential évite de dépendre d'un UID Firebase partagé entre projets.
 export async function getActiveApplicationProviderCredential(env, appId, providerId) {
   if (!env.DB || appId !== "angus" || !["groq", "openrouter"].includes(providerId)) return null;
+  const runtimeGrant = await env.DB.prepare(
+    "SELECT enabled FROM ai_runtime_application_grants WHERE app_id=? AND provider_id=?"
+  ).bind(appId, providerId).first();
+  const runtimeKey = env[providerId.toUpperCase() + "_API_KEY"];
+  if (Number(runtimeGrant?.enabled) === 1 && runtimeKey) return runtimeKey;
   const row = await env.DB.prepare(
     "SELECT c.encrypted_api_key,c.encryption_version FROM ai_application_grants g JOIN ai_provider_credentials c ON c.id=g.credential_id WHERE g.app_id=? AND g.allow_generation=1 AND g.allow_paid=0 AND c.provider_id=? AND c.status='active' AND c.last_test_status='success' ORDER BY c.updated_at DESC LIMIT 1"
   ).bind(appId, providerId).first();
