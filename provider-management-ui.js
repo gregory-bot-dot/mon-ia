@@ -52,9 +52,14 @@
           });
           const result=await response.json();
           if(!response.ok) throw new Error(result.error||"Modification impossible.");
-          status.textContent=granted?"Accès ANGUS retiré.":"Accès ANGUS autorisé.";
+          const feedback=granted?"Accès ANGUS retiré.":"Accès ANGUS autorisé.";
           await loadProviders();
-        }catch(error){status.textContent="Autorisation ANGUS : "+error.message;await loadProviders();}
+          status.textContent=feedback;
+        }catch(error){
+          const feedback="Autorisation ANGUS : "+error.message;
+          await loadProviders();
+          status.textContent=feedback;
+        }
       }));
     }catch(error){status.textContent="Impossible de charger : "+error.message;}
   }
