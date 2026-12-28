@@ -117,7 +117,7 @@ async function verifyAngusDelegation(secret, userId, timestamp, rawBody, signatu
       "HMAC",
       key,
       decodeSignature(signature),
-      new TextEncoder().encode(userId + "\\n" + timestamp + "\\n" + rawBody),
+      new TextEncoder().encode(userId + "\n" + timestamp + "\n" + rawBody),
     );
   } catch {
     return false;
