@@ -34,7 +34,7 @@
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'</div>').join("")+'</article>';
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
@@ -42,10 +42,22 @@
         catch(error){status.textContent="Test : "+error.message;await loadProviders();}
       }));
       content.querySelectorAll(".provider-runtime-test").forEach(button=>button.addEventListener("click",async()=>{
-        const providerId=button.dataset.providerId; button.disabled=true; button.textContent="Test en cours…";
-        try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers/runtime/"+encodeURIComponent(providerId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});const result=await response.json();if(!response.ok)throw new Error(result.message||result.error||"Test échoué.");status.textContent=result.message;}
-        catch(error){status.textContent="Test : "+error.message;}
-        finally{button.disabled=false;button.textContent="Tester la connexion";}
+        const providerId=button.dataset.providerId, feedback=button.parentElement.querySelector(".provider-test-feedback");
+        button.disabled=true; button.textContent="Test en cours…";
+        if(feedback) feedback.textContent="Test de connexion en cours…";
+        try{
+          const headers=await getAuthHeaders();
+          const response=await fetch(PROXY_URL+"/api/v1/providers/runtime/"+encodeURIComponent(providerId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});
+          const result=await response.json();
+          if(!response.ok||!result.success) throw new Error(result.message||result.error||"Test échoué (HTTP "+response.status+").");
+          const message="Succès : "+(result.message||"Connexion valide.")+" · "+(result.model||providerId);
+          status.textContent=message;
+          if(feedback) feedback.textContent=message;
+        }catch(error){
+          const message="Échec du test : "+(error&&error.message?error.message:String(error));
+          status.textContent=message;
+          if(feedback) feedback.textContent=message;
+        }finally{button.disabled=false;button.textContent="Tester la connexion";}
       }));
       content.querySelectorAll(".provider-angus-grant").forEach(button=>button.addEventListener("click",async(event)=>{
         event.preventDefault(); event.stopPropagation();
