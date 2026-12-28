@@ -1,7 +1,7 @@
 // Point d'entrée serveur-à-serveur pour les missions ANGUS.
 // ANGUS est authentifié par un jeton de service et signe l'identité utilisateur
 // déjà vérifiée par son API. Les clés des fournisseurs restent dans AI HUB.
-import { getActiveProviderCredential } from "./provider-management.js";
+import { getActiveApplicationProviderCredential } from "./provider-management.js";
 
 const PROVIDERS = {
   groq: {
@@ -11,7 +11,7 @@ const PROVIDERS = {
   openrouter: {
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     model: "openrouter/free",
-    visionModel: "nvidia/nemotron-3.5-super-vl",
+    visionModel: "nvidia/nemotron-3.5-super-vl:free",
   },
 };
 
@@ -23,16 +23,15 @@ function eligibleForFallback(error) {
 
 async function activeKey(env, userId, providerId) {
   try {
-    const stored = await getActiveProviderCredential(env, userId, providerId);
-    if (stored) return stored;
+    return await getActiveApplicationProviderCredential(env, "angus", providerId);
   } catch (error) {
-    console.error("[AI_HUB_ANGUS_AI] stored credential unavailable", {
+    console.error("[AI_HUB_ANGUS_AI] granted credential unavailable", {
+      appId: "angus",
       providerId,
       reason: error instanceof Error ? error.message : "unknown",
     });
+    return null;
   }
-  if (providerId === "groq") return env.GROQ_API_KEY || null;
-  return env.OPENROUTER_API_KEY || env["Ai-Hub"] || null;
 }
 
 function buildMessages(input) {
