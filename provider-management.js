@@ -167,8 +167,9 @@ export async function handleProviderManagement(request, env, auth, cors) {
         "DELETE FROM ai_application_grants WHERE app_id='angus' AND credential_id=?"
       ).bind(credentialId).run();
       return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: false }, 200, cors);
-    } catch {
-      return reply({ error: "Modification de l'autorisation ANGUS impossible.", code: "APPLICATION_GRANT_FAILED" }, 500, cors);
+    } catch (error) {
+      const diagnostic = String(error && error.message ? error.message : "Erreur D1 inconnue").slice(0, 220);
+      return reply({ error: "Modification de l'autorisation ANGUS impossible : " + diagnostic, code: "APPLICATION_GRANT_FAILED" }, 500, cors);
     }
   }
 
