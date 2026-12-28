@@ -663,16 +663,12 @@ export default {
     }
 
     if (isAngusAICompletionRoute) {
-      const delegatedToken = request.headers.get("X-Firebase-ID-Token") || "";
-      if (!env.FIREBASE_API_KEY || !delegatedToken) {
+      const delegatedUserId = request.headers.get("X-Angus-User-Id") || "";
+      if (!delegatedUserId) {
         return json({ error: "Identité utilisateur déléguée absente." }, 401, cors);
       }
-      const delegatedUser = await lookupFirebase(delegatedToken, env.FIREBASE_API_KEY);
-      if (!delegatedUser || !delegatedUser.localId) {
-        return json({ error: "Jeton Firebase utilisateur invalide." }, 401, cors);
-      }
       const { handleAngusAICompletion } = await import("./angus-ai-completion.js");
-      return await handleAngusAICompletion(request, env, cors, delegatedUser.localId);
+      return await handleAngusAICompletion(request, env, cors, delegatedUserId);
     }
 
     if (isAngusServiceRoute) {
