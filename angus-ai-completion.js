@@ -96,6 +96,34 @@ async function callProvider(providerId, apiKey, messages) {
   return content.trim();
 }
 
+function decodeSignature(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const binary = atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+}
+
+async function verifyAngusDelegation(secret, userId, timestamp, rawBody, signature) {
+  const time = Number(timestamp);
+  if (!secret || !userId || userId.length > 128 || !Number.isFinite(time) || Math.abs(Date.now() - time) > 60000 || !signature) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["verify"],
+    );
+    return await crypto.subtle.verify(
+      "HMAC",
+      key,
+      decodeSignature(signature),
+      new TextEncoder().encode(userId + "\\n" + timestamp + "\\n" + rawBody),
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function handleAngusAICompletion(request, env, cors, userId) {
   if (request.method !== "POST") {
     return new Response(JSON.stringify({ error: "Méthode non autorisée." }), {
@@ -109,6 +137,14 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     if (new TextEncoder().encode(raw).byteLength > 1_000_000) {
       return new Response(JSON.stringify({ error: "Requête IA trop volumineuse." }), {
         status: 413,
+        headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
+      });
+    }
+    const timestamp = request.headers.get("X-Angus-Timestamp") || "";
+    const signature = request.headers.get("X-Angus-Signature") || "";
+    if (!await verifyAngusDelegation(env.ANGUS_SERVICE_TOKEN, userId, timestamp, raw, signature)) {
+      return new Response(JSON.stringify({ error: "Délégation ANGUS invalide ou expirée.", code: "ANGUS_DELEGATION_INVALID" }), {
+        status: 401,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
     }
