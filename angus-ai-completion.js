@@ -123,8 +123,23 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
     signal: AbortSignal.timeout(timeoutMs),
   });
   if (!response.ok) {
+    const responseText = await response.text().catch(() => "");
+    let providerCode = "";
+    let providerMessage = "";
+    try {
+      const payload = JSON.parse(responseText);
+      const detail = payload?.error && typeof payload.error === "object"
+        ? payload.error
+        : payload;
+      providerCode = String(detail?.code || payload?.code || detail?.type || "").slice(0, 80);
+      providerMessage = String(detail?.message || detail?.error || payload?.message || "").replace(/(?:Bearer\s+)[A-Za-z0-9._~-]+/gi, "[secret masqué]").replace(/\b(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,})\b/g, "[secret masqué]").replace(/\s+/g, " ").trim().slice(0, 240);
+    } catch {
+      providerMessage = "";
+    }
     const error = new Error("AI_PROVIDER_HTTP_" + response.status);
     error.status = response.status;
+    error.providerCode = providerCode;
+    error.providerMessage = providerMessage;
     throw error;
   }
   const data = await response.json();
@@ -229,8 +244,9 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   } catch (error) {
     if (!fallbackId || !eligibleForFallback(error)) {
       const status = Number(error?.status) || 502;
-      console.error("[AI_HUB_ANGUS_AI] primary provider failed", { provider: primaryId, status });
-      return new Response(JSON.stringify({ error: "Le fournisseur IA principal a échoué.", code: "AI_PROVIDER_FAILED", provider: primaryId, retryable: eligibleForFallback(error) }), {
+      const diagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
+      console.error("[AI_HUB_ANGUS_AI] primary provider failed", diagnostic);
+      return new Response(JSON.stringify({ error: "Le fournisseur IA principal a échoué.", code: "AI_PROVIDER_FAILED", provider: primaryId, diagnostic, retryable: eligibleForFallback(error) }), {
         status: status >= 400 && status <= 599 ? status : 502,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
@@ -242,12 +258,10 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
         ? PROVIDERS[fallbackId].visionModel
         : PROVIDERS[fallbackId].model;
     } catch (fallbackError) {
-      console.error("[AI_HUB_ANGUS_AI] fallback provider failed", {
-        primary: primaryId,
-        fallback: fallbackId,
-        status: Number(fallbackError?.status) || 0,
-      });
-      return new Response(JSON.stringify({ error: "Le fournisseur principal et le fournisseur de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId }), {
+      const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
+      const fallbackDiagnostic = { provider: fallbackId, model: PROVIDERS[fallbackId].model, status: Number(fallbackError?.status) || 0, code: String(fallbackError?.providerCode || ""), message: String(fallbackError?.providerMessage || "") };
+      console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });
+      return new Response(JSON.stringify({ error: "Le fournisseur principal et le fournisseur de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
         status: 502,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
