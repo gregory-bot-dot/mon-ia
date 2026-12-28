@@ -45,6 +45,21 @@ function buildMessages(input) {
       sections.push("COMPÉTENCE — " + String(skill.name || skill.id || "Compétence") + "\n" + String(skill.instructions || skill.description || "").slice(0, 6000));
     }
   }
+  if (input.mode === "mission_plan") {
+    const allowedSkillIds = Array.isArray(input.skills)
+      ? input.skills.map((skill) => skill && typeof skill.id === "string" ? skill.id : null).filter(Boolean)
+      : [];
+    sections.push([
+      "CONTRAT OBLIGATOIRE — PLAN DE MISSION ANGUS",
+      "Réponds uniquement par un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après.",
+      "L'objet doit contenir exactement ces quatre clés : title (chaîne), objective (chaîne), clarificationQuestions (tableau de chaînes), steps (tableau).",
+      "Chaque étape doit contenir exactement : title (chaîne), description (chaîne), skillIds (tableau de chaînes), dependsOn (tableau d'entiers).",
+      "Les seuls identifiants de compétence autorisés sont ceux de cette liste exacte : " + JSON.stringify(allowedSkillIds) + ". N'invente aucun identifiant. Utilise [] si aucune compétence n'est nécessaire.",
+      "Prépare de 1 à 20 étapes. Dans dependsOn, utilise uniquement les indices zéro-based d'étapes précédentes, jamais l'étape courante ni une étape future.",
+      "Si aucune précision indispensable ne manque, clarificationQuestions doit être []. Si une précision réellement indispensable manque, pose de 1 à 5 questions courtes dans clarificationQuestions et renvoie steps: [].",
+      "N'ajoute aucune autre clé. Respecte strictement les types et le format JSON."
+    ].join("\\n"));
+  }
   if (Array.isArray(input.tools)) {
     for (const tool of input.tools.slice(0, 20)) {
       if (!tool || typeof tool !== "object") continue;
@@ -237,6 +252,27 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
     }
+  }
+  if (input.mode === "mission_plan") {
+    let diagnostic = { jsonValid: false, expectedKeys: false, contentLength: content.length };
+    try {
+      const parsed = JSON.parse(content);
+      const expected = ["title", "objective", "clarificationQuestions", "steps"];
+      diagnostic = {
+        jsonValid: true,
+        expectedKeys: !!parsed && typeof parsed === "object" && !Array.isArray(parsed) &&
+          expected.every((key) => Object.prototype.hasOwnProperty.call(parsed, key)) &&
+          Object.keys(parsed).length === expected.length,
+        contentLength: content.length,
+      };
+    } catch {
+      // Ne jamais journaliser le contenu du prompt ou la réponse du modèle.
+    }
+    console.info("[AI_HUB_ANGUS_AI] mission plan output", {
+      provider: usedProvider,
+      model: usedModel,
+      ...diagnostic,
+    });
   }
   return new Response(JSON.stringify({
     status: "success",
