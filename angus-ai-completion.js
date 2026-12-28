@@ -11,6 +11,12 @@ const PROVIDERS = {
   openrouter: {
     endpoint: "https://openrouter.ai/api/v1/chat/completions",
     model: "openrouter/free",
+    fallbackModels: [
+      "google/gemma-4-26b-a4b-it:free",
+      "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "baidu/ernie-5.5-flash-preview:free",
+      "particle-ai/particle-1:free",
+    ],
     visionModel: "nvidia/nemotron-3.5-super-vl:free",
   },
 };
@@ -40,9 +46,9 @@ function buildMessages(input) {
     "Mode de mission : " + String(input.mode || "conversation"),
   ];
   if (Array.isArray(input.skills)) {
-    for (const skill of input.skills.slice(0, 30)) {
+    for (const skill of input.skills.slice(0, input.mode === "mission_plan" ? 12 : 30)) {
       if (!skill || typeof skill !== "object") continue;
-      sections.push("COMPÉTENCE — " + String(skill.name || skill.id || "Compétence") + "\n" + String(skill.instructions || skill.description || "").slice(0, 6000));
+      sections.push("COMPÉTENCE — " + String(skill.name || skill.id || "Compétence") + "\n" + String(skill.instructions || skill.description || "").slice(0, input.mode === "mission_plan" ? 1800 : 6000));
     }
   }
   if (input.mode === "mission_plan") {
@@ -67,10 +73,10 @@ function buildMessages(input) {
     }
   }
   if (typeof input.webSearchContext === "string" && input.webSearchContext.trim()) {
-    sections.push("CONTEXTE DOCUMENTAIRE ET RÉSULTATS DE RECHERCHE :\n" + input.webSearchContext.slice(0, 100000));
+    sections.push("CONTEXTE DOCUMENTAIRE ET RÉSULTATS DE RECHERCHE :\n" + input.webSearchContext.slice(0, input.mode === "mission_plan" ? 12000 : 100000));
   }
   const messages = [{ role: "system", content: sections.join("\n\n") }];
-  if (Array.isArray(input.history)) {
+  if (input.mode !== "mission_plan" && Array.isArray(input.history)) {
     for (const item of input.history.slice(-20)) {
       if (item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string") {
         messages.push({ role: item.role, content: item.content.slice(0, 30000) });
@@ -97,16 +103,16 @@ function buildMessages(input) {
       ],
     });
   } else {
-    messages.push({ role: "user", content: input.message });
+    messages.push({ role: "user", content: input.message.slice(0, input.mode === "mission_plan" ? 12000 : 200000) });
   }
   return messages;
 }
 
-async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 35000) {
+async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 35000, modelOverride = null) {
   const provider = PROVIDERS[providerId];
   const model = mode === "image_analysis" && provider.visionModel
     ? provider.visionModel
-    : provider.model;
+    : (modelOverride || provider.model);
   const response = await fetch(provider.endpoint, {
     method: "POST",
     headers: {
@@ -119,6 +125,7 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
       messages,
       stream: false,
       temperature: 0.2,
+      ...(mode === "mission_plan" ? { max_tokens: 2500 } : {}),
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -252,16 +259,28 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
       });
     }
     usedProvider = fallbackId;
-    try {
-      content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode, 25000);
-      usedModel = input.mode === "image_analysis" && PROVIDERS[fallbackId].visionModel
-        ? PROVIDERS[fallbackId].visionModel
-        : PROVIDERS[fallbackId].model;
-    } catch (fallbackError) {
+    const fallbackModels = imageMode
+      ? [PROVIDERS.openrouter.visionModel]
+      : [PROVIDERS.openrouter.model, ...PROVIDERS.openrouter.fallbackModels];
+    let fallbackError = null;
+    let attemptedFallbackModel = fallbackModels[0];
+    for (const fallbackModel of fallbackModels) {
+      attemptedFallbackModel = fallbackModel;
+      try {
+        content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode, 25000, fallbackModel);
+        usedModel = fallbackModel;
+        fallbackError = null;
+        break;
+      } catch (candidateError) {
+        fallbackError = candidateError;
+        if (Number(candidateError?.status) === 401 || Number(candidateError?.status) === 403) break;
+      }
+    }
+    if (fallbackError) {
       const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      const fallbackDiagnostic = { provider: fallbackId, model: PROVIDERS[fallbackId].model, status: Number(fallbackError?.status) || 0, code: String(fallbackError?.providerCode || ""), message: String(fallbackError?.providerMessage || "") };
+      const fallbackDiagnostic = { provider: fallbackId, model: attemptedFallbackModel, status: Number(fallbackError?.status) || 0, code: String(fallbackError?.providerCode || ""), message: String(fallbackError?.providerMessage || "") };
       console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });
-      return new Response(JSON.stringify({ error: "Le fournisseur principal et le fournisseur de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
+      return new Response(JSON.stringify({ error: "Le fournisseur principal et les modèles gratuits de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
         status: 502,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
