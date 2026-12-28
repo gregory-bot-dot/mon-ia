@@ -155,7 +155,13 @@ export async function handleProviderManagement(request, env, auth, cors) {
             "INSERT INTO ai_application_grants (id,app_id,credential_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
           ).bind(crypto.randomUUID(), credentialId).run();
         }
-        return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: true }, 200, cors);
+        const savedGrant = await env.DB.prepare(
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND allow_generation=1 AND allow_paid=0 LIMIT 1"
+        ).bind(credentialId).first();
+        if (!savedGrant) {
+          return reply({ error: "L’autorisation ANGUS n’a pas été conservée dans la base.", code: "APPLICATION_GRANT_NOT_PERSISTED" }, 500, cors);
+        }
+        return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: true, verified: true }, 200, cors);
       }
       await env.DB.prepare(
         "DELETE FROM ai_application_grants WHERE app_id='angus' AND credential_id=?"
