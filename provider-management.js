@@ -199,8 +199,19 @@ export async function handleProviderManagement(request, env, auth, cors) {
 export async function getActiveProviderCredential(env, userId, providerId) {
   if (!env.DB || !userId || !providerId) return null;
   const row = await env.DB.prepare(
-    "SELECT encrypted_api_key,encryption_version FROM ai_provider_credentials WHERE owner_user_id=? AND provider_id=? AND status='active' ORDER BY updated_at DESC LIMIT 1"
+    "SELECT encrypted_api_key,encryption_version FROM ai_provider_credentials WHERE owner_user_id=? AND provider_id=? AND status='active' AND last_test_status='success' ORDER BY updated_at DESC LIMIT 1"
   ).bind(userId, providerId).first();
-  if (!row || row.encryption_version !== 1) return null;
+  if (!row || Number(row.encryption_version) !== 1) return null;
+  return decryptCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
+}
+
+// ANGUS n'utilise que les connexions explicitement autorisées à l'application.
+// Le lien app/credential évite de dépendre d'un UID Firebase partagé entre projets.
+export async function getActiveApplicationProviderCredential(env, appId, providerId) {
+  if (!env.DB || appId !== "angus" || !["groq", "openrouter"].includes(providerId)) return null;
+  const row = await env.DB.prepare(
+    "SELECT c.encrypted_api_key,c.encryption_version FROM ai_application_grants g JOIN ai_provider_credentials c ON c.id=g.credential_id WHERE g.app_id=? AND g.allow_generation=1 AND g.allow_paid=0 AND c.provider_id=? AND c.status='active' AND c.last_test_status='success' ORDER BY c.updated_at DESC LIMIT 1"
+  ).bind(appId, providerId).first();
+  if (!row || Number(row.encryption_version) !== 1) return null;
   return decryptCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
 }
