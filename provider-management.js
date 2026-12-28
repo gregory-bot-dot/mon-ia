@@ -103,7 +103,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
       const credential = await env.DB.prepare("SELECT id,provider_id,encrypted_api_key,encryption_version FROM ai_provider_credentials WHERE id=? AND owner_user_id=?").bind(credentialId,userId).first();
       if (!credential) return reply({ error: "Connexion introuvable." },404,cors);
       const provider = CATALOG[credential.provider_id];
-      if (!provider || !provider.testModel || credential.encryption_version !== 1) {
+      if (!provider || !provider.testModel || Number(credential.encryption_version) !== 1) {
         return reply({ error: "Gratuité non vérifiée : cette connexion personnalisée ne peut pas être activée." , code:"FREE_STATUS_UNVERIFIED"},409,cors);
       }
       let apiKey;
@@ -121,7 +121,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
           upstream = await fetch(provider.endpoint,{method:"POST",headers:{"Authorization":"Bearer "+apiKey,"Content-Type":"application/json"},body:JSON.stringify({model:provider.testModel,messages:[{role:"user",content:"Reply with OK."}],max_tokens:1,temperature:0})});
         }
       } catch {
-        await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status='provider_error',status='error',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(credentialId,userId).run();
+        await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status='failure',status='disabled',updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(credentialId,userId).run();
         return reply({success:false,status:"provider_error",message:"Fournisseur injoignable."},502,cors);
       }
       let testStatus = "success", publicMessage = "Connexion valide. Modèle de test gratuit accepté.", httpStatus = 200;
@@ -129,7 +129,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
       else if (upstream.status === 429) { testStatus="quota_limited"; publicMessage="Clé reconnue, mais quota ou limite temporaire atteint."; httpStatus=429; }
       else if (!upstream.ok) { testStatus="provider_error"; publicMessage="Le fournisseur a refusé le test (HTTP "+upstream.status+")."; httpStatus=502; }
       await env.DB.prepare("UPDATE ai_provider_credentials SET last_tested_at=CURRENT_TIMESTAMP,last_test_status=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?")
-        .bind(testStatus,testStatus==="success"?"active":testStatus==="quota_limited"?"quota_limited":"error",credentialId,userId).run();
+        .bind(testStatus==="success"?"success":"failure",testStatus==="success"?"active":"disabled",credentialId,userId).run();
       return reply({success:testStatus==="success",status:testStatus,model:provider.testModel,message:publicMessage},httpStatus,cors);
     } catch {
       return reply({error:"Test de connexion impossible.",code:"PROVIDER_TEST_FAILED"},500,cors);
@@ -188,7 +188,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
     await seedProvider(env.DB, providerId, provider);
     const encrypted = await encryptCredential(apiKey, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
     const id = crypto.randomUUID();
-    await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'pending',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
+    await env.DB.prepare("INSERT INTO ai_provider_credentials (id,provider_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,created_at,updated_at,display_name) VALUES (?,?,?,?,1,?,'disabled',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP,?)")
       .bind(id, providerId, userId, encrypted, apiKey.slice(-4), displayName || provider.name).run();
     return reply({ success: true, credential: { id, providerId, displayName: displayName || provider.name, keyLast4: apiKey.slice(-4), status: "pending", message: CATALOG[providerId] ? "Clé enregistrée. Testez la connexion avant activation." : "Clé enregistrée. Fournisseur personnalisé : gratuité à vérifier avant toute activation." } }, 201, cors);
   } catch (error) {
