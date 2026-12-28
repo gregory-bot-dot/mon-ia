@@ -38,8 +38,21 @@
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
-        try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});const result=await response.json();if(!response.ok)throw new Error(result.message||result.error||"Test échoué.");status.textContent=result.message;await loadProviders();}
-        catch(error){status.textContent="Test : "+error.message;await loadProviders();}
+        let message="";
+        try{
+          const headers=await getAuthHeaders();
+          const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});
+          const result=await response.json();
+          if(!response.ok||!result.success) throw new Error(result.message||result.error||"Test échoué (HTTP "+response.status+").");
+          message="Succès : "+(result.message||"Connexion valide.")+" · "+(result.model||"");
+        }catch(error){
+          message="Échec du test : "+(error&&error.message?error.message:String(error));
+        }
+        await loadProviders();
+        status.textContent=message;
+        const refreshedButton=[...content.querySelectorAll(".provider-test")].find(item=>item.dataset.credentialId===credentialId);
+        const feedback=refreshedButton&&refreshedButton.parentElement.querySelector(".provider-test-feedback");
+        if(feedback) feedback.textContent=message;
       }));
       content.querySelectorAll(".provider-runtime-test").forEach(button=>button.addEventListener("click",async()=>{
         const providerId=button.dataset.providerId, feedback=button.parentElement.querySelector(".provider-test-feedback");
