@@ -41,9 +41,11 @@
         try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/test",{method:"POST",headers:{Authorization:headers.Authorization}});const result=await response.json();if(!response.ok)throw new Error(result.message||result.error||"Test échoué.");status.textContent=result.message;await loadProviders();}
         catch(error){status.textContent="Test : "+error.message;await loadProviders();}
       }));
-      content.querySelectorAll(".provider-angus-grant").forEach(button=>button.addEventListener("click",async()=>{
+      content.querySelectorAll(".provider-angus-grant").forEach(button=>button.addEventListener("click",async(event)=>{
+        event.preventDefault(); event.stopPropagation();
         const credentialId=button.dataset.credentialId, granted=button.dataset.granted==="1";
         button.disabled=true; button.textContent="Mise à jour…";
+        status.textContent="Enregistrement de l’autorisation ANGUS…";
         try{
           const headers=await getAuthHeaders();
           const response=await fetch(PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/apps/angus",{
@@ -52,14 +54,19 @@
           });
           const result=await response.json();
           if(!response.ok) throw new Error(result.error||"Modification impossible.");
-          const feedback=granted?"Accès ANGUS retiré.":"Accès ANGUS autorisé.";
-          await loadProviders();
-          status.textContent=feedback;
+          const check=await fetch(PROXY_URL+"/api/v1/providers",{headers:{Authorization:headers.Authorization}});
+          const data=await check.json();
+          if(!check.ok) throw new Error(data.error||"Vérification impossible.");
+          const saved=(data.credentials||[]).find(item=>item.id===credentialId);
+          const isGranted=!!(saved&&saved.angus_granted);
+          if(isGranted===granted) throw new Error("Le Worker a répondu, mais la liste ne confirme pas le nouvel état de l’autorisation.");
+          button.dataset.granted=isGranted?"1":"0";
+          button.textContent=isGranted?"Retirer l’accès ANGUS":"Autoriser ANGUS";
+          status.textContent=isGranted?"Accès ANGUS autorisé et vérifié.":"Accès ANGUS retiré et vérifié.";
         }catch(error){
-          const feedback="Autorisation ANGUS : "+error.message;
-          await loadProviders();
-          status.textContent=feedback;
-        }
+          status.textContent="Autorisation ANGUS : "+error.message;
+          button.textContent=granted?"Retirer l’accès ANGUS":"Autoriser ANGUS";
+        }finally{button.disabled=false;}
       }));
     }catch(error){status.textContent="Impossible de charger : "+error.message;}
   }
