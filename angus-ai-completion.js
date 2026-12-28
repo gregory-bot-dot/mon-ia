@@ -58,7 +58,7 @@ function buildMessages(input) {
       "Prépare de 1 à 20 étapes. Dans dependsOn, utilise uniquement les indices zéro-based d'étapes précédentes, jamais l'étape courante ni une étape future.",
       "Si aucune précision indispensable ne manque, clarificationQuestions doit être []. Si une précision réellement indispensable manque, pose de 1 à 5 questions courtes dans clarificationQuestions et renvoie steps: [].",
       "N'ajoute aucune autre clé. Respecte strictement les types et le format JSON."
-    ].join("\\n"));
+    ].join("\n"));
   }
   if (Array.isArray(input.tools)) {
     for (const tool of input.tools.slice(0, 20)) {
