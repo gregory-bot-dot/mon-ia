@@ -67,7 +67,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
       const [providers, models, credentials] = await Promise.all([
         env.DB.prepare("SELECT id,name,status,endpoint,protocol FROM ai_providers ORDER BY name").all(),
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
-        env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
+        env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
       ]);
       const runtimeCredentials = [];
       if (env.GROQ_API_KEY) runtimeCredentials.push({ provider_id: "groq", display_name: "Clé Worker (secret)", key_last4: String(env.GROQ_API_KEY).slice(-4), status: "active", last_test_status: "gérée côté Worker", runtime: true });
@@ -148,24 +148,24 @@ export async function handleProviderManagement(request, env, auth, cors) {
           return reply({ error: "Testez et activez d'abord cette connexion." }, 409, cors);
         }
         const existing = await env.DB.prepare(
-          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND allow_generation=1 LIMIT 1"
-        ).bind(credentialId).first();
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 LIMIT 1"
+        ).bind(credentialId, userId).first();
         if (!existing) {
           await env.DB.prepare(
-            "INSERT INTO ai_application_grants (id,app_id,credential_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-          ).bind(crypto.randomUUID(), credentialId).run();
+            "INSERT INTO ai_application_grants (id,app_id,credential_id,owner_user_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+          ).bind(crypto.randomUUID(), credentialId, userId).run();
         }
         const savedGrant = await env.DB.prepare(
-          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND allow_generation=1 AND allow_paid=0 LIMIT 1"
-        ).bind(credentialId).first();
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 AND allow_paid=0 LIMIT 1"
+        ).bind(credentialId, userId).first();
         if (!savedGrant) {
           return reply({ error: "L’autorisation ANGUS n’a pas été conservée dans la base.", code: "APPLICATION_GRANT_NOT_PERSISTED" }, 500, cors);
         }
         return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: true, verified: true }, 200, cors);
       }
       await env.DB.prepare(
-        "DELETE FROM ai_application_grants WHERE app_id='angus' AND credential_id=?"
-      ).bind(credentialId).run();
+        "DELETE FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=?"
+      ).bind(credentialId, userId).run();
       return reply({ success: true, app_id: "angus", credential_id: credentialId, granted: false }, 200, cors);
     } catch (error) {
       const diagnostic = String(error && error.message ? error.message : "Erreur D1 inconnue").slice(0, 220);
