@@ -97,7 +97,7 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
     headers: {
       Authorization: "Bearer " + apiKey,
       "Content-Type": "application/json",
-      ...(providerId === "openrouter" ? { "X-Title": "AI HUB · ANGUS" } : {}),
+      ...(providerId === "openrouter" ? { "X-Title": "AI HUB ANGUS" } : {}),
     },
     body: JSON.stringify({
       model,
