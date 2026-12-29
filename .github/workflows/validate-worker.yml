@@ -6,6 +6,7 @@ on:
       - main
       - 'refactor/**'
       - 'fix/**'
+      - 'feature/ai-hub-reliability'
   workflow_dispatch:
 
 permissions:

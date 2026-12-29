@@ -60,3 +60,36 @@ Le binding AI existe déjà dans wrangler.toml. Le nouvel adaptateur texte est l
 **Ne pas activer sans vérifier le compte en direct.** Avant activation, vérifier dans Cloudflare que le compte est bien Workers Free, qu'aucune facturation AI Gateway ou crédit payant ne finance le binding, puis après autorisation de production définir la variable de Worker `AI_HUB_WORKERS_AI_FREE_CONFIRMED` à la chaîne `true`. Sans cette variable ou avec une autre valeur, le serveur interdit l'exécution même si le binding existe, et l'option du chat est désactivée. Cette variable est une attestation opérateur, pas une vérification automatique du forfait ; la retirer avant tout changement de plan. Le code V4 ne modifie ni cette variable ni les usages historiques de Workers AI (par exemple transcription).
 
 Validation simulée V4 : 71 tests. Aucune clé ajoutée, aucune activation, aucune migration, aucune fusion ni livraison en production. Les offres et les modèles peuvent évoluer ; une nouvelle revue officielle est indispensable avant activation.
+
+## V5 — Compatibilité inter-applications et recette avant production
+
+Vérifications effectuées en lecture seule sur les dépôts actifs (29 décembre 2026) :
+- ANGUS : client réel `services/api/src/providers/ai-hub.ts` (main, commit `42b10edcedf83d56bb8f2af4fcbdb13d1f920782`). Le contrat HMAC, l'URL de complétion, la fenêtre utilisateur et la forme des erreurs sont conservés. Le client et le parseur réels ont été exécutés localement contre AI HUB avec réseau externe simulé : fallback depuis un plan Groq contenant une compétence non autorisée, lecture du plan OpenRouter et refus 401 sans secours. Les contraintes de validation de plan côté AI HUB correspondent maintenant au parseur ANGUS actuel (clés exactes, longueurs, clarification, compétences autorisées, unicité et dépendances antérieures). Les contrôles métier/permissions restent à ANGUS.
+- Repas2 : `index.html` transmet le token Firebase Menu, le mode et les messages sans fournisseur explicitement indiqué ; le défaut historique OpenRouter, le JSON et le SSE sont conservés. Les routes TikTok et leurs quotas existants ne sont pas modifiés.
+- Family Hub : `worker.js` utilise le service binding AI_HUB_PROXY et la route /family-hub/assistant avec jeton service. Le payload question/familyContext et la réponse JSON sont conservés.
+- What If Lab : `js/angus-missions.js` passe par les quatre routes du gateway (plan, lecture, événements, advance) ; les tests existants couvrent le transfert de jeton, les erreurs, les redirections et le refus des méthodes non autorisées. ANGUS garde la propriété des missions.
+- VIDEO-STUDIO, optites-mouettes, SPORTPULSE-AI et ai-lipsync-studio : pas d'appel direct à AI HUB constaté dans les fichiers d'entrée inspectés ; cela n'est pas un audit exhaustif de ces applications.
+- Les modules serveur ajoutés sont exclus des assets publics du Worker de site via .assetsignore. Le workflow de compilation à blanc est prévu pour la branche de fiabilité ; pas de déploiement via ce workflow.
+
+**Validation locale : 77 tests simulés**, y compris les migrations 0005/0006 appliquées à un schéma historique 0001–0004, sans altération des tables ni des autorisations existantes. Cela ne prouve pas l'état du D1 réel : le schéma versionné 0001 utilise notamment provider_id/display_name, alors que le code d'administration actuel attend id/name. Ne pas réappliquer les migrations historiques à l'aveugle.
+
+### Recette avant production (ordre obligatoire)
+1. Vérifier la compilation à blanc des deux Workers dans GitHub Actions (aucune génération ou publication).
+2. Depuis le tableau de bord Cloudflare > D1 > ai-hub-providers > Console, relever uniquement le schéma et l'état des migrations, pas les données ni les clés. Requête en lecture seule :
+
+```sql
+SELECT name, sql
+FROM sqlite_master
+WHERE type = 'table'
+  AND name IN (
+    'ai_providers', 'ai_provider_models', 'ai_provider_credentials',
+    'ai_application_grants', 'ai_runtime_application_grants',
+    'ai_provider_health', 'ai_provider_usage_daily', 'd1_migrations'
+  )
+ORDER BY name;
+```
+
+3. Vérifier les résultats réels, la branche de production et le forfait Workers Free ; si la validation est conforme, préparer une sauvegarde/restauration et un plan de migration ciblé 0005/0006. Ne pas appliquer automatiquement toutes les migrations historiques. L'activation de Cloudflare Workers AI demeure facultative et séparée.
+4. Demander l'autorisation explicite de migration puis de fusion/déploiement. Tester après livraison : chat court, fallback contrôlé, ANGUS mission courte, What If Lab, Family Hub, Repas2 et supervision Safari. Prévoir retour à la version précédente si anomalie.
+
+Aucun accès au compte Cloudflare ni test fournisseur en direct n'a été réalisé. Les appels simulés ne valident pas les quotas réels, la compilation Wrangler ni le déploiement.

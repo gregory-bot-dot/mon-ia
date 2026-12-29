@@ -91,21 +91,32 @@ function buildMessages(input) {
   return messages;
 }
 
-function validateMissionPlan(content) {
-    let plan;
-    try { plan = JSON.parse(content); } catch { throw providerFailure(502, "INVALID_PLAN_JSON"); }
-    const fields = ["title", "objective", "clarificationQuestions", "steps"];
-    if (!plan || Array.isArray(plan) || typeof plan !== "object" || Object.keys(plan).length !== fields.length ||
-        !fields.every(field => Object.hasOwn(plan, field)) ||
-        typeof plan.title !== "string" || typeof plan.objective !== "string" ||
-        !Array.isArray(plan.clarificationQuestions) || !plan.clarificationQuestions.every(q => typeof q === "string") ||
-        !Array.isArray(plan.steps) || plan.steps.length > 20 ||
-        (plan.clarificationQuestions.length ? plan.steps.length !== 0 : plan.steps.length === 0) ||
-        plan.steps.some((step,index) => !step || typeof step !== "object" || typeof step.title !== "string" ||
-          typeof step.description !== "string" || !Array.isArray(step.skillIds) || !step.skillIds.every(id => typeof id === "string") ||
-          !Array.isArray(step.dependsOn) || !step.dependsOn.every(dep => Number.isInteger(dep) && dep >= 0 && dep < index))) {
-      throw providerFailure(502, "INVALID_PLAN_SCHEMA");
-    }
+// Keep the gateway's acceptance contract in sync with ANGUS mission-plan-parser.
+// Reject unusable responses before reporting success so the router can try a
+// permitted fallback. ANGUS still owns the final semantic/permission checks.
+function validateMissionPlan(content,skills) {
+  if(typeof content!=="string"||content.length>32000) throw providerFailure(502,"INVALID_PLAN_SCHEMA");
+  let plan;
+  try {plan=JSON.parse(content);} catch {throw providerFailure(502,"INVALID_PLAN_JSON");}
+  const exact=(value,keys)=>value!==null&&typeof value==="object"&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
+  const validText=(value,max)=>typeof value==="string"&&value.trim().length>0&&value.trim().length<=max;
+  const allowed=new Set(Array.isArray(skills)?skills.map(s=>s?.id).filter(id=>typeof id==="string"):[]);
+  if(!exact(plan,["title","objective","clarificationQuestions","steps"])||
+    !validText(plan.title,120)||!validText(plan.objective,1000)||
+    !Array.isArray(plan.clarificationQuestions)||plan.clarificationQuestions.length>5||
+    !plan.clarificationQuestions.every(q=>validText(q,300))||
+    !Array.isArray(plan.steps)||plan.steps.length>20||
+    (plan.clarificationQuestions.length?plan.steps.length!==0:plan.steps.length===0)||
+    plan.steps.some((step,index)=>!exact(step,["title","description","skillIds","dependsOn"])||
+      !validText(step.title,120)||!validText(step.description,1000)||
+      !Array.isArray(step.skillIds)||step.skillIds.length>10||
+      !step.skillIds.every(id=>typeof id==="string"&&id.trim()&&allowed.has(id))||
+      new Set(step.skillIds).size!==step.skillIds.length||
+      !Array.isArray(step.dependsOn)||!step.dependsOn.every(dep=>Number.isInteger(dep)&&dep>=0&&dep<index)||
+      new Set(step.dependsOn).size!==step.dependsOn.length)) {
+    throw providerFailure(502,"INVALID_PLAN_SCHEMA");
+  }
 }
 
 function decodeSignature(value) {
@@ -203,7 +214,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey}),
     credentials:{groq:groqKey,openrouter:openrouterKey},db:env.DB,
     execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens,
-      validateContent:input.mode === "mission_plan" ? validateMissionPlan : undefined}),
+      validateContent:input.mode === "mission_plan" ? content=>validateMissionPlan(content,input.skills) : undefined}),
   });
   const primaryDiagnostic = routed.attempts[0] || diagnosticFor(primary,routed.primaryError);
   const fallbackAttempts = routed.attempts.slice(1);

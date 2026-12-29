@@ -12,3 +12,17 @@ provider-catalog.js
 tests/
 
 mission-gateway.js
+.github/
+angus-ai-completion.js
+application-service-access.js
+service-credentials.js
+ai-provider-health.js
+ai-provider-usage.js
+ai-provider-supervision.js
+ai-provider-adapters.js
+ai-provider-errors.js
+ai-chat-transport.js
+ai-token-budget.js
+ai-router.js
+free-provider-discovery.js
+workers-ai-provider.js
