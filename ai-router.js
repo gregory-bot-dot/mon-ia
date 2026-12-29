@@ -63,10 +63,17 @@ export function chatPolicy({provider, model, hasImages = false, maxTokens}) {
 }
 
 export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false, hasGemini = false}) {
+  // Long text requests benefit from a larger Gemini window, but only
+  // within the existing shared deadline (ANGUS itself times out at 65 s).
+  const extendedGemini = complex && hasGemini && !hasImages;
   return {
     profile:"angus", primary, hasImages, budgetMs:58000, maxAttempts:4,
-    primaryTimeoutMs:complex ? 28000 : 18000,
+    primaryTimeoutMs:complex ? (extendedGemini && primary.provider !== "gemini" ? 24000 : 28000) : 18000,
     fallbackTimeoutMs:complex ? 22000 : 15000,
+    attemptTimeoutMs(current, isPrimary) {
+      if (extendedGemini && current.provider === "gemini") return 45000;
+      return isPrimary ? this.primaryTimeoutMs : this.fallbackTimeoutMs;
+    },
     fallbacks(error) {
       if (hasImages) return [];
       const groqQuota = primary.provider === "groq" && Number(error?.status) === 429;
@@ -80,7 +87,7 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
     },
     reserveMs(current, pending) {
       // Reserve actual execution time for the independent Gemini connection.
-      if (pending.some(item => item.provider === "gemini")) return 17000;
+      if (pending.some(item => item.provider === "gemini")) return extendedGemini ? 25000 : 17000;
       // Preserve time for Groq 20b when quota on 120b made it a candidate.
       return current.provider === "openrouter" && pending.some(item => item.provider === "groq" && item.model === ANGUS_PROVIDERS.groq.quotaFallbackModel) ? 12000 : 0;
     },
@@ -123,7 +130,8 @@ export async function routeAI({policy, credentials, db, execute}) {
       }
       if (!key) throw Object.assign(providerFailure(503,"CREDENTIAL_UNAVAILABLE"),{skipped:true});
       const reserve = policy.reserveMs?.(current, pending.filter(item => credentialFor(item.provider) && !denied.has(item.provider))) || 0;
-      const attemptMs = Math.min(isPrimary ? policy.primaryTimeoutMs : policy.fallbackTimeoutMs, deadline - Date.now() - reserve);
+      const cap = policy.attemptTimeoutMs?.(current,isPrimary) ?? (isPrimary ? policy.primaryTimeoutMs : policy.fallbackTimeoutMs);
+      const attemptMs = Math.min(cap, deadline - Date.now() - reserve);
       if (attemptMs < 1000) throw Object.assign(providerFailure(408,"DEADLINE_EXCEEDED"),{skipped:true});
       const value = await withProviderHealth({db,providerId:current.provider,key,modelId:current.model,deadline:deadline-reserve,attemptMs}, timeoutMs => {
         actualAttempts++;

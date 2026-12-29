@@ -34,11 +34,12 @@ test("Gemini is tried before further models when Groq and OpenRouter fail",async
   const models=[];
   const primary={provider:"groq",model:"openai/gpt-oss-120b"};
   const policy=angusPolicy({primary,hasOpenRouter:true,hasGemini:true,complex:true});
-  assert.equal(policy.reserveMs({provider:"openrouter"},[{provider:"gemini"}]),17000);
+  assert.equal(policy.reserveMs({provider:"openrouter"},[{provider:"gemini"}]),25000);
   const result=await routeAI({policy,credentials:{groq:"g",openrouter:"o",gemini:"gmi"},execute:async c=>{
     models.push(c.model);
     if(c.provider!=="gemini") throw providerFailure(429,"HTTP_429");
     assert.equal(c.key,"gmi");
+    assert.equal(c.timeoutMs,45000);
     return "OK";
   }});
   assert.equal(result.ok,true);
@@ -88,4 +89,39 @@ test("Gemini native adapter preserves system and image content and normalizes co
   assert.equal((await result.response.json()).choices[0].message.content,"ok");
   assert.equal(mock.mock.callCount(),1);
   assert.equal(supportsImages("angus","openrouter","openrouter/free"),false);
+});
+
+test("slow Groq and OpenRouter still leave time for Gemini without expanding the 58s budget",async t=>{
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const primary={provider:"groq",model:"openai/gpt-oss-120b"};
+  const policy=angusPolicy({primary,hasOpenRouter:true,hasGemini:true,complex:true});
+  const timeouts=[];
+  const result=await routeAI({policy,credentials:{groq:"g",openrouter:"o",gemini:"gmi"},execute:async c=>{
+    timeouts.push([c.provider,c.timeoutMs]);
+    now+=c.timeoutMs;
+    if(c.provider!=="gemini") throw new DOMException("timeout","TimeoutError");
+    return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(timeouts,[["groq",24000],["openrouter",9000],["gemini",25000]]);
+  assert.equal(now-100000,58000);
+});
+
+test("Gemini can use up to 45s as sole authorized provider for complex text",async()=>{
+  const primary={provider:"gemini",model:"gemini-helium"};
+  const result=await routeAI({policy:angusPolicy({primary,hasGemini:true,complex:true}),credentials:{gemini:"gmi"},execute:async c=>{
+    assert.equal(c.timeoutMs,45000);return "OK";
+  }});
+  assert.equal(result.ok,true);
+});
+
+test("short requests and legacy routes keep their original timeouts",()=>{
+  const primary={provider:"groq",model:"openai/gpt-oss-120b"};
+  const short=angusPolicy({primary,hasOpenRouter:true,hasGemini:true});
+  const long=angusPolicy({primary,hasOpenRouter:true,complex:true});
+  assert.equal(short.attemptTimeoutMs(primary,true),18000);
+  assert.equal(short.attemptTimeoutMs({provider:"gemini"},false),15000);
+  assert.equal(long.attemptTimeoutMs(primary,true),28000);
+  assert.equal(long.attemptTimeoutMs({provider:"openrouter"},false),22000);
 });
