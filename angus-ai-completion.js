@@ -229,13 +229,15 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   let usedProvider = primaryId;
   let usedModel = imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model;
   let content;
+  const deadline = Date.now() + 58000;
   try {
     content = await callProvider(primaryId, keys[primaryId], messages, input.mode, 35000);
     usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
       ? PROVIDERS[primaryId].visionModel
       : PROVIDERS[primaryId].model;
   } catch (error) {
-    if (!fallbackId || !eligibleForFallback(error)) {
+    const useSmallGroq = !imageMode && primaryId === "groq" && Number(error?.status) === 429;
+    if ((!fallbackId && !useSmallGroq) || !eligibleForFallback(error)) {
       const status = Number(error?.status) || 502;
       const diagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
       console.error("[AI_HUB_ANGUS_AI] primary provider failed", diagnostic);
@@ -244,42 +246,47 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
     }
-    usedProvider = fallbackId;
-    const fallbackModels = imageMode
-      ? [PROVIDERS.openrouter.visionModel]
-      : [PROVIDERS.openrouter.model, ...PROVIDERS.openrouter.fallbackModels];
-    let fallbackError = null;
+    const candidates = [
+      ...(fallbackId ? [PROVIDERS.openrouter.model, ...PROVIDERS.openrouter.fallbackModels].map(model => ({ provider: "openrouter", model })) : []),
+      ...(useSmallGroq ? [{ provider: "groq", model: PROVIDERS.groq.quotaFallbackModel }] : []),
+    ];
     const fallbackAttempts = [];
-    for (const fallbackModel of fallbackModels) {
+    let openrouterDenied = false;
+    for (const candidate of candidates) {
+      if (candidate.provider === "openrouter" && openrouterDenied) continue;
+      const reserve = candidate.provider === "openrouter" && useSmallGroq ? 14000 : 0;
+      const timeout = Math.min(18000, deadline - Date.now() - reserve);
+      if (timeout < 1000) continue;
       try {
-        content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode, 25000, fallbackModel);
-        usedModel = fallbackModel;
-        fallbackAttempts.push({ model: fallbackModel, status: 200, success: true });
-        fallbackError = null;
+        content = await callProvider(candidate.provider, keys[candidate.provider], messages, input.mode, timeout, candidate.model);
+        usedProvider = candidate.provider;
+        usedModel = candidate.model;
+        fallbackAttempts.push({ ...candidate, status: 200, success: true });
         break;
       } catch (candidateError) {
-        fallbackError = candidateError;
         fallbackAttempts.push({
-          model: fallbackModel,
+          ...candidate,
           status: Number(candidateError?.status) || 0,
           code: String(candidateError?.providerCode || ""),
-          message: String(candidateError?.providerMessage || candidateError?.message || "").slice(0, 240),
+          message: String(candidateError?.providerMessage || candidateError?.name || "Erreur").slice(0, 240),
           success: false,
         });
-        if (Number(candidateError?.status) === 401 || Number(candidateError?.status) === 403) break;
+        if (candidate.provider === "openrouter" && [401, 403].includes(Number(candidateError?.status))) openrouterDenied = true;
       }
     }
     console.info("[AI_HUB_ANGUS_AI] fallback model attempts", {
       primaryProvider: primaryId,
       primaryStatus: Number(error?.status) || 0,
       attempts: fallbackAttempts,
-      selectedModel: usedModel !== PROVIDERS[primaryId].model ? usedModel : null,
+      selectedModel: content ? usedModel : null,
     });
-    if (fallbackError) {
+    if (!content) {
       const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      const fallbackDiagnostic = { provider: fallbackId, attempts: fallbackAttempts };
+      const fallbackDiagnostic = { provider: fallbackId || "groq", attempts: fallbackAttempts };
+      // ANGUS limite les détails affichés : placer les statuts des secours AVANT le message Groq.
+      const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "timeout/réseau")).join(" ; ");
       console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });
-      return new Response(JSON.stringify({ error: "Le fournisseur principal et les modèles gratuits de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
+      return new Response(JSON.stringify({ error: "Échec IA — " + (summary || "aucun secours disponible") + ".", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
         status: 502,
         headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
       });
@@ -311,7 +318,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     content,
     provider: usedProvider,
     model: usedModel,
-    fallbackUsed: usedProvider !== primaryId,
+    fallbackUsed: usedProvider !== primaryId || usedModel !== (imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model),
   }), {
     status: 200,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors },
