@@ -2,6 +2,7 @@
 name = "ai-hub-proxy"
 main = "worker.js"
 compatibility_date = "2026-12-06"
+compatibility_flags = ["global_fetch_strictly_public"]
 keep_vars = true
 
 [[d1_databases]]
@@ -12,7 +13,3 @@ migrations_dir = "migrations"
 
 [ai]
 binding = "AI"
-
-[[services]]
-binding = "ANGUS_API"
-service = "angus-api"

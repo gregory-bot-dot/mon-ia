@@ -3,10 +3,7 @@ import assert from "node:assert/strict";
 import worker from "../worker.js";
 
 const origin = "https://gregory-bot-dot.github.io";
-const env = { ALLOWED_ORIGINS: origin, ANGUS_API: { mockFetch: async () => { throw new Error("unexpected binding call"); }, fetch: async req => {
-  const headers = Object.fromEntries([...req.headers].map(([key,value])=>[key==="authorization"?"Authorization":key,value]));
-  return env.ANGUS_API.mockFetch(req.url, { method:req.method, headers, body:req.body ? await req.text() : undefined, redirect:req.redirect });
-} } };
+const env = { ALLOWED_ORIGINS: origin };
 const base = "https://hub.example/api/v1/apps/what-if-lab/missions";
 const upstream = "https://angus-api.pasquet-gregory.workers.dev/api/v1/missions";
 function request(suffix, method = "GET", body, extraHeaders = {}) {
@@ -15,7 +12,7 @@ function request(suffix, method = "GET", body, extraHeaders = {}) {
 }
 test("plan : transmet le jeton utilisateur uniquement et conserve la réponse", async t => {
   const body = JSON.stringify({ message: "Prépare une mission", projectId: "project-1" });
-  t.mock.method(env.ANGUS_API, "mockFetch", async (url, opts) => {
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
     assert.equal(url, upstream + "/plan");
     assert.equal(opts.method, "POST");
     assert.equal(opts.headers.Authorization, "Bearer firebase-user-token");
@@ -34,7 +31,7 @@ test("plan : transmet le jeton utilisateur uniquement et conserve la réponse", 
 });
 test("lecture, historique et avancement conservent les routes existantes", async t => {
   const calls = [];
-  t.mock.method(env.ANGUS_API, "mockFetch", async (url, opts) => {
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
     calls.push([url, opts.method, opts.body]);
     return Response.json({ status: "success" });
   });
@@ -44,7 +41,7 @@ test("lecture, historique et avancement conservent les routes existantes", async
   assert.deepEqual(calls, [["/m-1","GET"],["/m-1/events","GET"],["/m-1/advance","POST"]].map(([p,m])=>[upstream+p,m,undefined]));
 });
 test("refuse routes, méthodes, identités absentes et origines interdites sans appel ANGUS", async t => {
-  t.mock.method(env.ANGUS_API,"mockFetch",async()=>assert.fail("appel inattendu"));
+  t.mock.method(globalThis,"fetch",async()=>assert.fail("appel inattendu"));
   for (const [req,expected] of [
     [request("/m-1/delete","POST"),404],
     [request("/m-1?user=other"),404],
@@ -59,7 +56,7 @@ test("refuse routes, méthodes, identités absentes et origines interdites sans 
 test("préserve les erreurs ANGUS sans nouvel appel ni fallback de mission", async t => {
   let count=0;
   let status=401;
-  t.mock.method(env.ANGUS_API,"mockFetch",async()=>{count++;return Response.json({status:"error",code:"ANGUS_ERROR"},{status});});
+  t.mock.method(globalThis,"fetch",async()=>{count++;return Response.json({status:"error",code:"ANGUS_ERROR"},{status});});
   for (status of [401,403,404,429,502]) {
     const result=await worker.fetch(request("/m-1/advance","POST"),env);
     assert.equal(result.status,status);
@@ -69,7 +66,7 @@ test("préserve les erreurs ANGUS sans nouvel appel ni fallback de mission", asy
 });
 test("erreur réseau : pas de retry susceptible de créer une double mission", async t => {
   let count=0;
-  t.mock.method(env.ANGUS_API,"mockFetch",async()=>{count++;throw new Error("offline");});
+  t.mock.method(globalThis,"fetch",async()=>{count++;throw new Error("offline");});
   const result=await worker.fetch(request("/plan","POST",JSON.stringify({message:"Créer"})),env);
   assert.equal(result.status,502);
   assert.equal((await result.json()).code,"ANGUS_UNAVAILABLE");
@@ -80,11 +77,4 @@ test("préflight autorisé avec les en-têtes existants",async()=>{
   assert.equal(result.status,204);
   assert.equal(result.headers.get("Access-Control-Allow-Origin"),origin);
   assert.match(result.headers.get("Access-Control-Allow-Headers"),/Authorization/);
-});
-
-test("liaison interne obligatoire : pas de fallback vers Internet", async t => {
-  t.mock.method(globalThis,"fetch",async()=>assert.fail("appel public inattendu"));
-  const result=await worker.fetch(request("/m-1"), {ALLOWED_ORIGINS: origin});
-  assert.equal(result.status,503);
-  assert.equal((await result.json()).code,"ANGUS_BINDING_UNAVAILABLE");
 });
