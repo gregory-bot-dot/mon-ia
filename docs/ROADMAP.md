@@ -107,3 +107,15 @@ Aucune de ces intégrations n’est considérée comme faite tant que les condit
 ## Statuts de validation
 
 Une étape n’est déclarée terminée que si le code est présent sur la branche attendue, les tests pertinents réussissent, le déploiement requis est confirmé et le parcours réel est vérifié. Un commit ou une compilation réussie ne prouve pas à lui seul le fonctionnement en production.
+
+## 6. Unification du catalogue — phase 1
+
+Le module serveur `provider-catalog.js` fournit désormais les références communes (fournisseurs, endpoints et modèles) à l'administration, au chat et aux missions ANGUS. Les adaptateurs conservent leurs contrats actuels, notamment l'ordre de secours, les noms de secrets et les permissions.
+
+Les tests locaux, sans appels externes ni secrets réels, se lancent avec Node.js 22+ :
+
+```sh
+node --test tests/*.test.mjs
+```
+
+Cette étape ne fusionne pas encore les moteurs de routage, ne modifie pas les quotas et n'autorise aucun fournisseur supplémentaire pour ANGUS. La validation en production reste à faire après intégration.

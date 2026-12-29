@@ -1,0 +1,100 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import worker from "../worker.js";
+import { PROVIDER_CATALOG } from "../provider-catalog.js";
+
+const response = content => new Response(JSON.stringify({ choices: [{ message: { content } }] }), {
+  headers: { "Content-Type": "application/json" },
+});
+
+function chatRequest(body) {
+  return new Request("https://example.test/", {
+    method: "POST",
+    headers: { Authorization: "Bearer mock-firebase-token", "Content-Type": "application/json" },
+    body: JSON.stringify({ stream: false, messages: [{ role: "user", content: "Bonjour" }], ...body }),
+  });
+}
+
+test("le chat sélectionne Groq et bascule vers OpenRouter en cas de quota", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).startsWith("https://identitytoolkit.googleapis.com/")) {
+      return Response.json({ users: [{ localId: "mock-user" }] });
+    }
+    const model = JSON.parse(options.body).model;
+    calls.push([String(url), model]);
+    if (calls.length === 1) return new Response("quota", { status: 429 });
+    return response("OK");
+  });
+  const result = await worker.fetch(chatRequest({ provider: "groq" }), {
+    FIREBASE_API_KEY: "mock", GROQ_API_KEY: "mock-groq", "Ai-Hub": "mock-openrouter",
+  });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("X-AI-HUB-Provider"), "openrouter");
+  assert.equal(result.headers.get("X-AI-HUB-Fallback"), "true");
+  assert.deepEqual(calls, [
+    [PROVIDER_CATALOG.groq.endpoint, "openai/gpt-oss-120b"],
+    [PROVIDER_CATALOG.openrouter.endpoint, "openrouter/free"],
+  ]);
+});
+
+test("l'administration teste la connexion Groq avec le modèle historique 20b", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).startsWith("https://identitytoolkit.googleapis.com/")) return Response.json({ users: [{ localId: "mock-user" }] });
+    calls.push([String(url), JSON.parse(options.body).model]);
+    return response("OK");
+  });
+  const result = await worker.fetch(new Request("https://example.test/api/v1/providers/runtime/groq/test", {
+    method: "POST", headers: { Authorization: "Bearer mock-firebase-token" },
+  }), { FIREBASE_API_KEY: "mock", DB: {}, GROQ_API_KEY: "mock-groq" });
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).model, "openai/gpt-oss-20b");
+  assert.deepEqual(calls, [[PROVIDER_CATALOG.groq.endpoint, "openai/gpt-oss-20b"]]);
+});
+
+function angusRequest(signatureOverride) {
+  const body = JSON.stringify({ message: "Bonjour", mode: "conversation", skills: [] });
+  const timestamp = String(Date.now());
+  const signature = createHmac("sha256", "mock-angus-service-token").update("mock-user\n" + timestamp + "\n" + body).digest("base64url");
+  return new Request("https://example.test/api/v1/apps/angus/ai/complete", {
+    method: "POST",
+    headers: { Authorization: "Bearer mock-angus-service-token", "Content-Type": "application/json", "X-Angus-User-Id": "mock-user", "X-Angus-Timestamp": timestamp, "X-Angus-Signature": signatureOverride ?? signature },
+    body,
+  });
+}
+const mockEnv = () => ({
+  ANGUS_SERVICE_TOKEN: "mock-angus-service-token",
+  GROQ_API_KEY: "mock-groq", OPENROUTER_API_KEY: "mock-openrouter",
+  DB: { prepare: sql => ({ bind: () => ({ first: async () => {
+    assert.match(sql, /ai_runtime_application_grants/);
+    return { enabled: 1 };
+  } }) }) },
+});
+
+test("ANGUS conserve le basculement Groq vers les modèles OpenRouter dans leur ordre", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    calls.push([String(url), JSON.parse(options.body).model]);
+    return calls.length < 3 ? Response.json({ error: { code: "rate_limit", message: "quota" } }, { status: 429 }) : response("OK");
+  });
+  const result = await worker.fetch(angusRequest(), mockEnv());
+  assert.equal(result.status, 200);
+  const body = await result.json();
+  assert.equal(body.provider, "openrouter");
+  assert.equal(body.model, "google/gemma-4-26b-a4b-it:free");
+  assert.equal(body.fallbackUsed, true);
+  assert.deepEqual(calls, [
+    [PROVIDER_CATALOG.groq.endpoint, "openai/gpt-oss-120b"],
+    [PROVIDER_CATALOG.openrouter.endpoint, "openrouter/free"],
+    [PROVIDER_CATALOG.openrouter.endpoint, "google/gemma-4-26b-a4b-it:free"],
+  ]);
+});
+
+test("une signature ANGUS invalide ne déclenche aucun appel fournisseur", async t => {
+  const mock = t.mock.method(globalThis, "fetch", async () => { throw new Error("appel interdit"); });
+  const result = await worker.fetch(angusRequest("invalid"), mockEnv());
+  assert.equal(result.status, 401);
+  assert.equal(mock.mock.callCount(), 0);
+});

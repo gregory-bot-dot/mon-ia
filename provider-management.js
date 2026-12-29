@@ -1,20 +1,10 @@
 // Gestionnaire central AI HUB : catalogue autorisé et clés chiffrées côté Worker.
+import { PROVIDER_CATALOG as CATALOG } from "./provider-catalog.js";
 function reply(data, status, cors) {
   return new Response(JSON.stringify(data), { status, headers: {
     "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors
   }});
 }
-const CATALOG = {
-  groq: { name: "Groq", endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    testModel: "openai/gpt-oss-20b", models: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"] },
-  openrouter: { name: "OpenRouter", endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    testModel: "openrouter/free", models: ["openrouter/free", "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "google/gemma-4-26b-a4b-it:free", "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free", "nvidia/nemotron-3.5-super-vl:free"] },
-  gemini: { name: "Google Gemini", endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
-    apiType: "gemini", testModel: "gemini-helium", vision: true,
-    models: ["gemini-helium", "gemini-4-hydrogen"] }
-};
 function toBase64(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
