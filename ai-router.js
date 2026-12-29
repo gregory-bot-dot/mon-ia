@@ -62,7 +62,7 @@ export function chatPolicy({provider, model, hasImages = false, maxTokens}) {
   };
 }
 
-export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false, hasGemini = false}) {
+export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false, hasGemini = false, hasWorkersAI = false}) {
   // Long text requests benefit from a larger Gemini window, but only
   // within the existing shared deadline (ANGUS itself times out at 65 s).
   const extendedGemini = complex && hasGemini && !hasImages;
@@ -72,6 +72,7 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
     fallbackTimeoutMs:complex ? 22000 : 15000,
     attemptTimeoutMs(current, isPrimary) {
       if (extendedGemini && current.provider === "gemini") return 45000;
+      if (current.provider === "cloudflare") return complex ? 22000 : 15000;
       return isPrimary ? this.primaryTimeoutMs : this.fallbackTimeoutMs;
     },
     fallbacks(error) {
@@ -79,11 +80,12 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
       const groqQuota = primary.provider === "groq" && Number(error?.status) === 429;
       const generic = primary.provider === "groq" && hasOpenRouter ? [candidate("openrouter", ANGUS_PROVIDERS.openrouter.model)] : [];
       const gemini = hasGemini && primary.provider !== "gemini" ? [candidate("gemini", ANGUS_PROVIDERS.gemini.model)] : [];
+      const cloudflare = hasWorkersAI && primary.provider !== "cloudflare" ? [candidate("cloudflare", ANGUS_PROVIDERS.cloudflare.model)] : [];
       const secondary = groqQuota ? [candidate("groq", ANGUS_PROVIDERS.groq.quotaFallbackModel)] : [];
       const specialist = hasOpenRouter ? ANGUS_PROVIDERS.openrouter.fallbackModels.map(model => candidate("openrouter", model)) : [];
       return error?.dailyQuota
-        ? [...generic, ...gemini, ...secondary, ...specialist]
-        : [...generic, ...gemini, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
+        ? [...generic, ...gemini, ...cloudflare, ...secondary, ...specialist]
+        : [...generic, ...gemini, ...cloudflare, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
     },
     reserveMs(current, pending) {
       // Reserve actual execution time for the independent Gemini connection.
@@ -145,6 +147,11 @@ export async function routeAI({policy, credentials, db, execute}) {
       attempts.push(diagnosticFor(current,error));
       const blockedProvider = [401,402,403].includes(Number(error?.status)) || error?.providerWide === true;
       if (blockedProvider) denied.add(current.provider);
+      // A native binding timeout cannot cancel the underlying invocation.
+      if (profile==="angus" && current.provider==="cloudflare" && ["TimeoutError","AbortError"].includes(error?.name)) {
+        if(isPrimary) primaryError=error;
+        break;
+      }
       if (isPrimary) {
         primaryError = error;
         // A primary authentication or payment failure is not an implicit

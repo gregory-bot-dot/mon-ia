@@ -76,6 +76,7 @@ export const DEFAULT_MODELS = Object.freeze({
 
 // Gemini est limité au modèle testé, en texte uniquement et après autorisation dédiée.
 export const ANGUS_PROVIDERS = Object.freeze({
+  cloudflare: Object.freeze({model:WORKERS_AI_MODEL}),
   gemini: Object.freeze({endpoint: PROVIDER_CATALOG.gemini.endpoint, model: GEMINI.main}),
   groq: Object.freeze({
     endpoint: PROVIDER_CATALOG.groq.endpoint,

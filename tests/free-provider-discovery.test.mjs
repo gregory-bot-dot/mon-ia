@@ -29,7 +29,7 @@ test("catalogue review is read-only, strict free flag defaults off and does not 
   assert.ok(p.fallbacks({status:429}).every(c=>c.provider!=="cloudflare"));
   const ap=angusPolicy({primary:{provider:"groq",model:"openai/gpt-oss-120b"},hasOpenRouter:true});
   assert.ok(ap.fallbacks({status:429}).every(c=>c.provider!=="cloudflare"));
-  assert.equal(modelAllowed("angus","cloudflare",WORKERS_AI_MODEL),false);
+  assert.equal(modelAllowed("angus","cloudflare",WORKERS_AI_MODEL),true);
 });
 test("discovery route only reads snapshot, no inference or database needed",async t=>{
   mockAuth(t);
@@ -96,4 +96,31 @@ test("paid-plan rejection or wrapped free-quota error is classified without leak
   const common={auth,profile:"chat",model:WORKERS_AI_MODEL,key,messages,timeoutMs:1000,maxTokens:20};
   await assert.rejects(completeWorkersAI({...common,env:config({run:async()=>{throw {code:5035,message:"upgrade private"};}})}),e=>e.status===403&&!e.message.includes("private"));
   await assert.rejects(completeWorkersAI({...common,env:config({run:async()=>{throw new Error("Error code: 3036 quota private");}})}),e=>e.status===429&&e.providerWide);
+});
+
+test("Cloudflare fourth independent provider, bounded chain, no replay after native timeout",async()=>{
+  const primary={provider:"groq",model:"openai/gpt-oss-120b"};
+  const policy=angusPolicy({primary,hasOpenRouter:true,hasGemini:true,hasWorkersAI:true,complex:true});
+  const credentials={groq:"g",openrouter:"o",gemini:"gem",cloudflare:key};
+  const calls=[];
+  const result=await routeAI({policy,credentials,execute:async c=>{
+    calls.push(c.provider);
+    if(c.provider==="cloudflare") return {content:"OK"};
+    throw Object.assign(new Error("quota"),{status:429});
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(calls,["groq","openrouter","gemini","cloudflare"]);
+  assert.equal(result.actualAttempts,4);
+  const second=await routeAI({policy:angusPolicy({primary,hasOpenRouter:true,hasWorkersAI:true}),credentials,execute:async c=>{
+    if(c.provider==="cloudflare") throw new DOMException("timeout","TimeoutError");
+    throw Object.assign(new Error("quota"),{status:429});
+  }});
+  assert.equal(second.ok,false);assert.equal(second.actualAttempts,3);
+  assert.equal(second.attempts.at(-1).provider,"cloudflare");
+});
+test("ANGUS binding validates structured content and caps native generation",async()=>{
+  const common={profile:"angus",angusAuthorized:true,model:WORKERS_AI_MODEL,key,messages,timeoutMs:1000,maxTokens:9000};
+  const env=config({run:async(model,input)=>{assert.equal(input.max_tokens,4096);return {response:"bad plan",usage:{total_tokens:12}};}});
+  await assert.rejects(completeWorkersAI({...common,env,validateContent(){throw Object.assign(new Error("invalid"),{providerCode:"INVALID_PLAN_JSON"});}}),e=>e.providerCode==="INVALID_PLAN_JSON"&&e.reportedTokens===12);
+  await assert.rejects(completeWorkersAI({...common,env,stream:true}),e=>e.status===403);
 });

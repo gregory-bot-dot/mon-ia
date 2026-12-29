@@ -42,7 +42,7 @@ test("les modes du chat et les noms de secrets existants ne changent pas", () =>
 });
 
 test("ANGUS conserve Groq et OpenRouter; Gemini limité au modèle testé", () => {
-  assert.deepEqual(Object.keys(ANGUS_PROVIDERS).sort(), ["gemini", "groq", "openrouter"]);
+  assert.deepEqual(Object.keys(ANGUS_PROVIDERS).sort(), ["cloudflare", "gemini", "groq", "openrouter"]);
   assert.equal(ANGUS_PROVIDERS.gemini.model, "gemini-helium");
   assert.equal(ANGUS_PROVIDERS.gemini.visionModel, undefined);
   assert.equal(ANGUS_PROVIDERS.groq.model, "openai/gpt-oss-120b");

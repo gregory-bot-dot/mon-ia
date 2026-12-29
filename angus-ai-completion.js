@@ -8,6 +8,8 @@ import { providerFailure } from "./ai-provider-health.js";
 import { eligibleForFallback, diagnosticFor, chainRetryDelayMs } from "./ai-provider-errors.js";
 import { angusPolicy, routeAI } from "./ai-router.js";
 import { completeProvider } from "./ai-provider-adapters.js";
+import { completeWorkersAI } from "./workers-ai-provider.js";
+import { workersAITextCompatible } from "./free-provider-discovery.js";
 import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
 
 async function activeKey(env, userId, providerId) {
@@ -197,25 +199,31 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
       status:400,headers:{"Content-Type":"application/json; charset=utf-8",...cors},
     });
   }
+  const workersAIKey = !imageMode && input.mode !== "image_analysis" && workersAITextCompatible(messages) ? await activeKey(env,userId,"cloudflare") : null;
   const primaryId = imageMode
     ? (openrouterKey ? "openrouter" : null)
-    : (groqKey ? "groq" : openrouterKey ? "openrouter" : geminiKey ? "gemini" : null);
+    : (groqKey ? "groq" : openrouterKey ? "openrouter" : geminiKey ? "gemini" : workersAIKey ? "cloudflare" : null);
   if (!primaryId) {
     return new Response(JSON.stringify({ error: "Aucun fournisseur IA actif et testé n'est disponible dans AI HUB pour cet utilisateur.", code: "AI_PROVIDER_NOT_CONFIGURED" }), {
       status: 503,
       headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
     });
   }
-  const fallbackId = imageMode ? null : primaryId === "groq" && openrouterKey ? "openrouter" : primaryId !== "gemini" && geminiKey ? "gemini" : null;
+  const fallbackId = imageMode ? null : primaryId === "groq" && openrouterKey ? "openrouter" : primaryId !== "gemini" && geminiKey ? "gemini" : primaryId !== "cloudflare" && workersAIKey ? "cloudflare" : null;
   const primary = {provider:primaryId,model:imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model};
   const complex = input.mode === "mission_plan" || input.mode === "image_analysis" || input.message.length > 2000 ||
     /VÉRIFICATEUR INDÉPENDANT ANGUS|RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(input.message);
   const lastPrompt = messages.at(-1)?.content;
   const routed = await routeAI({
-    policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey,hasGemini:!!geminiKey}),
-    credentials:{groq:groqKey,openrouter:openrouterKey,gemini:geminiKey},db:env.DB,
-    execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens:angusOutputBudget(input.mode,lastPrompt,candidate),
-      validateContent:input.mode === "mission_plan" ? content=>validateMissionPlan(content,input.skills) : undefined}),
+    policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey,hasGemini:!!geminiKey,hasWorkersAI:!!workersAIKey}),
+    credentials:{groq:groqKey,openrouter:openrouterKey,gemini:geminiKey,cloudflare:workersAIKey},db:env.DB,
+    execute:candidate => {
+      const options={...candidate,profile:"angus",messages,maxTokens:angusOutputBudget(input.mode,lastPrompt,candidate),
+        validateContent:input.mode === "mission_plan" ? content=>validateMissionPlan(content,input.skills) : undefined};
+      return candidate.provider==="cloudflare"
+        ? completeWorkersAI({...options,env,angusAuthorized:!!workersAIKey})
+        : completeProvider(options);
+    },
   });
   const primaryDiagnostic = routed.attempts[0] || diagnosticFor(primary,routed.primaryError);
   const fallbackAttempts = routed.attempts.slice(1);
