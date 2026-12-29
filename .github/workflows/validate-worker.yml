@@ -1,0 +1,27 @@
+name: AI HUB — Validation sans déploiement
+
+on:
+  push:
+    branches:
+      - refactor/ai-hub-provider-catalog
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Tests et compilation des Workers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Tests sans fournisseurs externes
+        run: node --test tests/*.test.mjs
+      - name: Compilation à blanc du proxy
+        run: npx --yes wrangler@4.172.1 deploy --dry-run --config wrangler.toml --outdir "$RUNNER_TEMP/ai-hub-proxy"
+      - name: Compilation à blanc du site
+        if: always()
+        run: npx --yes wrangler@4.172.1 deploy --dry-run --config wrangler.site.toml --outdir "$RUNNER_TEMP/ai-hub-site"
