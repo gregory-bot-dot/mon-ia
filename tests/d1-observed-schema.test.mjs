@@ -106,12 +106,16 @@ test("Gemini activation requires a new model-specific free grant, and revocation
   const calls=[];
   t.mock.method(globalThis,"fetch",async(url,options)=>{
     calls.push(String(url));
-    if(!String(url).includes("generativelanguage.googleapis.com")) return Response.json({error:{message:"quota exhausted"}},{status:429,headers:{"Retry-After":"60"}});
+    if(!String(url).includes("generativelanguage.googleapis.com")) {
+      assert.equal(JSON.parse(options.body).max_tokens,1200);
+      return Response.json({error:{message:"quota exhausted"}},{status:429,headers:{"Retry-After":"60"}});
+    }
+    assert.equal(JSON.parse(options.body).generationConfig.maxOutputTokens,4096);
     assert.equal(options.headers["x-goog-api-key"],"fake-gemini");
     assert.match(url,/gemini-helium:generateContent$/);
     return Response.json({candidates:[{content:{parts:[{text:"OK"}]},finishReason:"STOP"}],usageMetadata:{promptTokenCount:10,candidatesTokenCount:2}});
   });
-  const timestamp=String(Date.now()),body=JSON.stringify({message:"Vérification finale",mode:"conversation"});
+  const timestamp=String(Date.now()),body=JSON.stringify({message:"RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS\nVérification finale",mode:"conversation"});
   const signature=createHmac("sha256",env.ANGUS_SERVICE_TOKEN).update("angus-user\n"+timestamp+"\n"+body).digest("base64url");
   const result=await handleAngusAICompletion(new Request("https://example.test/api/v1/apps/angus/ai/complete",{method:"POST",headers:{"X-Angus-Timestamp":timestamp,"X-Angus-Signature":signature},body}),env,{},"angus-user");
   assert.equal(result.status,200);
