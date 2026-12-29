@@ -54,8 +54,8 @@ test("l'administration teste la connexion Groq avec le modèle historique 20b", 
   assert.deepEqual(calls, [[PROVIDER_CATALOG.groq.endpoint, "openai/gpt-oss-20b"]]);
 });
 
-function angusRequest(signatureOverride) {
-  const body = JSON.stringify({ message: "Bonjour", mode: "conversation", skills: [] });
+function angusRequest(signatureOverride, message = "Bonjour") {
+  const body = JSON.stringify({ message, mode: "conversation", skills: [] });
   const timestamp = String(Date.now());
   const signature = createHmac("sha256", "mock-angus-service-token").update("mock-user\n" + timestamp + "\n" + body).digest("base64url");
   return new Request("https://example.test/api/v1/apps/angus/ai/complete", {
@@ -177,4 +177,34 @@ test("échec global : les statuts OpenRouter et Groq 20b sont visibles avant la 
   assert.match(data.error,/openrouter\/free : HTTP 404/);
   assert.match(data.error,/openai\/gpt-oss-20b : HTTP 429/);
   assert.equal(data.fallbackDiagnostic.attempts.at(-1).model,"openai/gpt-oss-20b");
+});
+
+test("quota journalier du 120b : OpenRouter Free puis Groq 20b avant les modèles spécialisés", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const model = JSON.parse(opts.body).model;
+    calls.push(model);
+    if(model === "openai/gpt-oss-120b") return Response.json({error:{code:"rate_limit_exceeded",message:"Rate limit reached on tokens per day (TPD)"}},{status:429});
+    if(model === "openrouter/free") throw new DOMException("timeout","TimeoutError");
+    if(model === "openai/gpt-oss-20b") return response("Dossier corrigé");
+    throw new Error("Les modèles spécialisés ne doivent pas être appelés avant 20b");
+  });
+  const result=await worker.fetch(angusRequest(),mockEnv());
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).model,"openai/gpt-oss-20b");
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","openai/gpt-oss-20b"]);
+});
+test("la vérification finale demande une sortie bornée et refuse une réponse tronquée", async t => {
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    const payload=JSON.parse(opts.body);
+    calls.push(payload);
+    if(calls.length===1)return Response.json({choices:[{finish_reason:"length",message:{content:"réponse partielle"}}]});
+    return response('{"verdict":"pass","feedback":"OK"}');
+  });
+  const result=await worker.fetch(angusRequest(undefined,"RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS\nVérifier le script"),mockEnv());
+  assert.equal(result.status,200);
+  assert.equal(calls[0].max_tokens,1200);
+  assert.equal(calls[1].max_tokens,1200);
+  assert.equal((await result.json()).provider,"openrouter");
 });
