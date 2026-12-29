@@ -1,3 +1,4 @@
+import { recordDailyUsage } from "./ai-provider-usage.js";
 // Persistent model cooldowns shared by chat and ANGUS. Never store API keys.
 export async function credentialScope(key) {
   return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))), b => b.toString(16).padStart(2, "0")).join("");
@@ -79,19 +80,22 @@ export async function withProviderHealth({db, providerId, key, modelId, deadline
     throw error;
   }
   const start = Date.now();
-  const record = outcome => scope
-    ? bestEffort(() => recordProviderOutcome(db, {providerId, quotaScope:scope, modelId, latencyMs:Date.now()-start, ...outcome}), undefined)
+  const record = (outcome,usage) => scope
+    ? bestEffort(() => Promise.allSettled([
+        recordProviderOutcome(db,{providerId,quotaScope:scope,modelId,latencyMs:Date.now()-start,...outcome}),
+        recordDailyUsage(db,{providerId,quotaScope:scope,modelId,...usage}),
+      ]),undefined)
     : Promise.resolve();
   try {
     const value = await execute(timeoutMs);
-    await record({status:200, success:true});
+    await record({status:200,success:true},{status:200,success:true,streamStarted:value?.streamStarted===true,tokens:value?.reportedTokens});
     return value;
   } catch (error) {
     // Store only controlled codes; never persist response text or credentials.
     const status = Number(error?.status) || null;
     const controlledCodes = ["EMPTY_RESPONSE", "EMPTY_STREAM", "INVALID_STREAM", "INCOMPLETE_STREAM", "INVALID_RESPONSE", "INVALID_PLAN_JSON", "INVALID_PLAN_SCHEMA", "OUTPUT_TRUNCATED", "PAID_MODEL_BLOCKED"];
     const errorCode = controlledCodes.includes(error?.providerCode) ? error.providerCode : status ? "HTTP_" + status : error?.name === "TimeoutError" || error?.name === "AbortError" ? "TIMEOUT" : "PROVIDER_ERROR";
-    await record({status, retryAfter:error?.retryAfter, errorCode, ...(error?.providerWide ? {modelId:""} : {})});
+    await record({status, retryAfter:error?.retryAfter, errorCode, ...(error?.providerWide ? {modelId:""} : {})},{status,success:false,tokens:error?.reportedTokens});
     throw error;
   }
 }

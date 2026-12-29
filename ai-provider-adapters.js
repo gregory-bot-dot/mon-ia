@@ -3,6 +3,7 @@ import { PROVIDER_CATALOG } from "./provider-catalog.js";
 import { modelAllowed, supportsImages } from "./ai-router.js";
 import { providerFailure } from "./ai-provider-health.js";
 import { classifyProviderError, statusFromErrorPayload } from "./ai-provider-errors.js";
+import { reportedTokens } from "./ai-provider-usage.js";
 import { fetchChatResponse } from "./ai-chat-transport.js";
 
 function geminiSseAsOpenAI(body) {
@@ -81,17 +82,19 @@ export async function completeProvider({profile,provider,model,key,messages,stre
     payload = {model,messages,stream,max_tokens:maxTokens,...(profile === "angus" ? {temperature:0.2} : {})};
   }
   const response = await fetchChatResponse(endpoint,{method:"POST",headers,body:JSON.stringify(payload)},{stream,timeoutMs,providerId:provider});
-  if (stream) return {response:nativeGemini ? new Response(geminiSseAsOpenAI(response.body),{status:200,headers:{"Content-Type":"text/event-stream"}}) : response};
+  if (stream) return {streamStarted:true,response:nativeGemini ? new Response(geminiSseAsOpenAI(response.body),{status:200,headers:{"Content-Type":"text/event-stream"}}) : response};
 
   let data;
   try { data = await response.json(); } catch { throw providerFailure(502,"INVALID_RESPONSE"); }
   if (data?.error) throw classifyProviderError(provider,statusFromErrorPayload(data),response.headers.get("Retry-After"),data);
   const choice = data?.choices?.[0];
   const candidate = data?.candidates?.[0];
-  if (choice?.finish_reason === "length" || candidate?.finishReason === "MAX_TOKENS") throw providerFailure(502,"OUTPUT_TRUNCATED");
+  const tokens = reportedTokens(data,nativeGemini);
+  const incomplete = code => Object.assign(providerFailure(502,code),{reportedTokens:tokens});
+  if (choice?.finish_reason === "length" || candidate?.finishReason === "MAX_TOKENS") throw incomplete("OUTPUT_TRUNCATED");
   const parts = candidate?.content?.parts;
   const content = nativeGemini ? (Array.isArray(parts) ? parts.map(part => typeof part?.text === "string" ? part.text : "").join("") : "") : choice?.message?.content;
-  if (typeof content !== "string" || !content.trim()) throw providerFailure(502,"EMPTY_RESPONSE");
-  validateContent?.(content);
-  return {response:Response.json(nativeGemini ? {choices:[{message:{role:"assistant",content}}]} : data),content:content.trim()};
+  if (typeof content !== "string" || !content.trim()) throw incomplete("EMPTY_RESPONSE");
+  try { validateContent?.(content); } catch(error) { error.reportedTokens=tokens; throw error; }
+  return {response:Response.json(nativeGemini ? {choices:[{message:{role:"assistant",content}}]} : data),content:content.trim(),reportedTokens:tokens};
 }

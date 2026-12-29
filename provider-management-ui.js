@@ -3,7 +3,7 @@
   if(!sidebar||!main||document.getElementById("providerManager")) return;
   const panel=document.createElement("section"); panel.id="providerManager";
   panel.className="provider-manager"; panel.hidden=true;
-  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Connexions et modèles déjà enregistrés dans AI HUB</p></div></div><div id="providerStatus" class="provider-status"></div><button type="button" id="toggleAddProvider" class="provider-add">＋ Ajouter un fournisseur</button><form id="providerCatalogForm" class="provider-form" hidden><h3>Nouveau fournisseur compatible OpenAI</h3><label>Nom du fournisseur<input name="name" maxlength="80" required placeholder="Ex. Mistral AI"></label><label>URL API complète<input name="endpoint" type="url" required placeholder="https://api.exemple.com/v1/chat/completions"></label><label>Identifiants des modèles (séparés par des virgules)<input name="models" maxlength="2000" required placeholder="model-large, model-small"></label><button type="submit">Ajouter le fournisseur</button><p class="provider-hint">Utilisez uniquement une API HTTPS publique compatible avec le format OpenAI Chat Completions. Les modèles seront enregistrés dans AI HUB.</p></form><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><label class="provider-free-confirm" hidden><input name="freeTierConfirmed" type="checkbox"> Je confirme que mon projet Google AI Studio est sur le niveau gratuit, sans compte de facturation Cloud actif.</label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée. Le niveau gratuit Gemini peut utiliser les contenus pour améliorer les produits Google : ne pas y envoyer de données sensibles.</p></form><div id="providerContent"></div>';
+  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Connexions et modèles déjà enregistrés dans AI HUB</p></div></div><div id="providerStatus" class="provider-status"></div><section class="provider-supervision" aria-labelledby="providerSupervisionTitle"><div class="provider-supervision-head"><h3 id="providerSupervisionTitle">Supervision IA</h3><button type="button" id="refreshProviderSupervision">Actualiser</button></div><p class="provider-hint">Observations AI HUB et ANGUS, sans appel aux modèles. Les quotas restants chez les fournisseurs ne sont pas connus.</p><div id="providerSupervisionStatus" class="provider-status" role="status" aria-live="polite"></div><div id="providerSupervisionContent"></div></section><button type="button" id="toggleAddProvider" class="provider-add">＋ Ajouter un fournisseur</button><form id="providerCatalogForm" class="provider-form" hidden><h3>Nouveau fournisseur compatible OpenAI</h3><label>Nom du fournisseur<input name="name" maxlength="80" required placeholder="Ex. Mistral AI"></label><label>URL API complète<input name="endpoint" type="url" required placeholder="https://api.exemple.com/v1/chat/completions"></label><label>Identifiants des modèles (séparés par des virgules)<input name="models" maxlength="2000" required placeholder="model-large, model-small"></label><button type="submit">Ajouter le fournisseur</button><p class="provider-hint">Utilisez uniquement une API HTTPS publique compatible avec le format OpenAI Chat Completions. Les modèles seront enregistrés dans AI HUB.</p></form><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><label class="provider-free-confirm" hidden><input name="freeTierConfirmed" type="checkbox"> Je confirme que mon projet Google AI Studio est sur le niveau gratuit, sans compte de facturation Cloud actif.</label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée. Le niveau gratuit Gemini peut utiliser les contenus pour améliorer les produits Google : ne pas y envoyer de données sensibles.</p></form><div id="providerContent"></div>';
   main.insertBefore(panel,document.getElementById("chat"));
   const form=panel.querySelector("#providerCredentialForm");
   const catalogForm=panel.querySelector("#providerCatalogForm");
@@ -19,9 +19,61 @@
     finally{button.disabled=false;button.textContent="Ajouter le fournisseur";}
   });
   function escapeText(v){return String(v==null?"":v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+  const supervisionButton=panel.querySelector("#refreshProviderSupervision");
+  const supervisionStatus=panel.querySelector("#providerSupervisionStatus");
+  const supervisionContent=panel.querySelector("#providerSupervisionContent");
+  let supervisionRequest=0;
+  const formatDate=value=>Number.isFinite(value)?new Date(value).toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}):"—";
+  const formatNumber=value=>Number.isSafeInteger(value)?value.toLocaleString("fr-FR"):"—";
+  const states={cooldown:"En pause",observed_success:"Dernier appel OK",unconfirmed_after_error:"À revalider",unknown:"Non observé",unavailable:"Non disponible"};
+  function renderSupervision(data) {
+    return (data.connections||[]).map(connection=>{
+      const models=connection.models||[];
+      const totals=models.reduce((sum,m)=>{
+        if(m.usage) for(const key of Object.keys(sum)) sum[key]+=Number(m.usage[key])||0;
+        return sum;
+      },{attempts:0,successes:0,rateLimits:0,streamStarts:0,reportedTokens:0,usageSamples:0});
+      const usage=connection.usageAvailable
+        ? '<div class="provider-supervision-metrics"><span><strong>'+formatNumber(totals.attempts)+'</strong> tentatives</span><span><strong>'+formatNumber(totals.successes)+'</strong> acceptées / démarrées</span><span><strong>'+formatNumber(totals.rateLimits)+'</strong> limites 429</span><span><strong>'+(totals.usageSamples?formatNumber(totals.reportedTokens):'—')+'</strong> tokens déclarés ('+formatNumber(totals.usageSamples)+' réponses)</span></div>'
+        : '<p>Compteurs indisponibles : migration 0006 ou stockage D1 à vérifier.</p>';
+      return '<article class="provider-supervision-card"><h4>'+escapeText(connection.name)+'</h4><p>'+escapeText((connection.labels||[]).join(" · "))+'</p>'+usage+
+        (!connection.healthAvailable?'<p>État indisponible : migration 0005 ou stockage D1 à vérifier.</p>':'')+
+        '<details><summary>État des modèles ('+models.length+')</summary>'+models.map(model=>{
+          const state=Object.hasOwn(states,model.state)?model.state:"unknown";
+          return '<div class="provider-supervision-model"><strong>'+escapeText(model.model)+'</strong><span class="provider-health-state" data-state="'+state+'">'+states[state]+'</span>'+
+            (model.retryAtMs?'<p>Reprise possible après '+escapeText(formatDate(model.retryAtMs))+'</p>':'')+
+            (model.lastObservedAtMs?'<p>Dernière observation : '+escapeText(formatDate(model.lastObservedAtMs))+(model.lastStatus?' · HTTP '+escapeText(model.lastStatus):'')+(model.lastError?' · '+escapeText(model.lastError):'')+(Number.isFinite(model.lastLatencyMs)?' · '+formatNumber(model.lastLatencyMs)+' ms':'')+'</p>':'')+
+            (model.usage?'<p>Aujourd’hui : '+formatNumber(model.usage.attempts)+' tentatives · '+formatNumber(model.usage.rateLimits)+' limites 429</p>':'')+'</div>';
+        }).join("")+'</details></article>';
+    }).join("")||'<p>Aucune connexion actuelle à superviser.</p>';
+  }
+  async function loadSupervision(){
+    const generation=++supervisionRequest;
+    supervisionButton.disabled=true;
+    supervisionStatus.textContent="Lecture des dernières observations…";
+    supervisionContent.innerHTML="";
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),8000);
+    try {
+      const headers=await getAuthHeaders();
+      const response=await fetch(PROXY_URL+"/api/v1/providers/supervision",{headers:{Authorization:headers.Authorization},cache:"no-store",signal:controller.signal});
+      const data=await response.json();
+      if(!response.ok||!data.available) throw new Error(data.error||"Supervision indisponible.");
+      if(generation!==supervisionRequest) return;
+      supervisionStatus.textContent="Journée UTC : "+data.dayUtc+" · état à "+formatDate(data.generatedAtMs)+(data.credentialLookupAvailable===false?" · certaines connexions n’ont pas pu être vérifiées.":"")+". Les flux sont comptés au démarrage ; les tokens non déclarés ne sont pas estimés.";
+      supervisionContent.innerHTML=renderSupervision(data);
+    }catch(error){
+      if(generation===supervisionRequest) supervisionStatus.textContent="Supervision indisponible. Réessayez plus tard.";
+    }finally{
+      clearTimeout(timeout);
+      if(generation===supervisionRequest) supervisionButton.disabled=false;
+    }
+  }
+  supervisionButton.addEventListener("click",loadSupervision);
   async function loadProviders(){
     const status=document.getElementById("providerStatus"), content=document.getElementById("providerContent");
     status.textContent="Chargement…"; content.innerHTML="";
+    void loadSupervision();
     try{
       const headers=await getAuthHeaders();
       const response=await fetch(PROXY_URL+"/api/v1/providers",{headers:{Authorization:headers.Authorization}});

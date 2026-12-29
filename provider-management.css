@@ -132,3 +132,25 @@
 
 .provider-angus-grant { margin:7px 0 0 8px; padding:8px 11px; border:1px solid #6f8fc2; border-radius:8px; color:#dce7f8; background:#172944; font-weight:700; }
 .provider-angus-grant:disabled { opacity:.6; }
+
+/* Supervision : responsive, scroll-free columns, no automatic polling. */
+.provider-supervision { margin: 0 0 18px; padding: 14px; border: 1px solid #2c3b59; border-radius: 12px; background: #101d31; }
+.provider-supervision-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; }
+.provider-supervision h3,.provider-supervision h4 { margin:0; }
+.provider-supervision h3 { font-size:17px; }
+.provider-supervision h4 { font-size:15px; }
+.provider-supervision-head button { min-height:40px; padding:8px 12px; border:1px solid #4d658a; border-radius:8px; background:#172944; color:#dce7f8; cursor:pointer; }
+.provider-supervision-head button:disabled { opacity:.55; cursor:wait; }
+.provider-supervision .provider-hint { margin:10px 0; line-height:1.45; }
+.provider-supervision-card { padding:12px; margin-top:10px; border:1px solid #334563; border-radius:10px; background:#0d1729; }
+.provider-supervision-card p { margin:6px 0; color:#b3c2db; font-size:12px; line-height:1.45; overflow-wrap:anywhere; }
+.provider-supervision-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:8px; margin:12px 0; }
+.provider-supervision-metrics span { display:grid; gap:3px; padding:9px; border-radius:8px; background:#18273e; color:#b3c2db; font-size:12px; }
+.provider-supervision-metrics strong { color:#edf2ff; font-size:18px; }
+.provider-supervision-card summary { cursor:pointer; color:#dce7f8; font-size:13px; padding:8px 0; }
+.provider-supervision-model { padding:10px 0; border-top:1px solid #334563; }
+.provider-supervision-model strong { display:block; font-size:13px; overflow-wrap:anywhere; margin-bottom:5px; }
+.provider-health-state { display:inline-block; padding:4px 8px; border-radius:8px; font-size:12px; background:#25344a; color:#c9d6ec; }
+.provider-health-state[data-state="cooldown"] { background:#46351b; color:#ffda8b; }
+.provider-health-state[data-state="observed_success"] { background:#103a31; color:#96efcb; }
+.provider-health-state[data-state="unconfirmed_after_error"] { background:#432637; color:#ffb6c8; }

@@ -132,7 +132,8 @@ async function authenticate(request, env) {
       if (user) {
         return {
           ok: true,
-          user
+          user,
+          aiHubSession:key === primaryKey
         };
       }
     }

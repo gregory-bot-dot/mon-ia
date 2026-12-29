@@ -1,4 +1,4 @@
-# AI HUB — Fiabilité V1 + V2
+# AI HUB — Fiabilité V1 + V2 + V3
 
 Branche de préparation : feature/ai-hub-reliability. Aucun nouveau fournisseur, aucun changement de secret, aucune nouvelle autorisation. Les points d'entrée et les formats de réponse historiques sont conservés.
 
@@ -30,4 +30,15 @@ Tests simulés (55 tests au terme de V2) : `node --test tests/*.test.mjs` (Node 
 
 Avant toute livraison en production : vérifier le schéma D1 réel et les migrations déjà appliquées (le schéma historique 0001 et le code d'administration ne concordent pas parfaitement) ; faire une sauvegarde et appliquer la migration additive 0005 uniquement après autorisation ; vérifier la compilation dry-run des Workers et les tests des applications ; fusionner/déployer seulement après validation explicite. Sans 0005, les appels peuvent continuer mais les suspensions ne sont pas persistées.
 
-À prévoir ensuite : budget de tokens précis par modèle, quotas et usage agrégés par fournisseur, tableau de supervision, catalogue Awesome-FreeLLM-APIs en lecture seule et fournisseurs supplémentaires vérifiés. Ne jamais activer automatiquement une offre non vérifiée.
+À prévoir ensuite : budget de tokens précis par modèle, vérification des quotas officiels, catalogue Awesome-FreeLLM-APIs en lecture seule et fournisseurs supplémentaires vérifiés. Ne jamais activer automatiquement une offre non vérifiée.
+
+## V3 — Supervision et consommation observée
+
+- L'écran **Fournisseurs IA → Supervision IA** affiche les connexions actuellement configurées, les observations par modèle, l'heure de reprise possible, le dernier statut HTTP/erreur, la latence et les compteurs du jour UTC. Il ne lance aucune requête de génération et ne se rafraîchit pas périodiquement.
+- `GET /api/v1/providers/supervision` exige une session Firebase AI HUB (pas une session des applications Menu ou OPM). L'API ne permet pas de modifier les suspensions et ne reçoit aucun identifiant de connexion arbitraire. Elle ne retourne ni secret, ni empreinte, ni contenu de conversation. Les clés Worker sont des pools partagés : leurs compteurs agrègent les appels effectués avec ces clés. Les clés identiques sont dédupliquées par fournisseur. Les connexions chiffrées sont limitées aux connexions actives les plus récentes du demandeur, jamais celles d'un autre propriétaire même si ANGUS peut les utiliser.
+- Migration additive `0006_ai_provider_usage.sql` : une ligne par fournisseur, pool de quota, modèle et jour UTC, mise à jour atomiquement après chaque tentative réelle. L'écriture supplémentaire est effectuée dans le même budget best-effort de 500 ms que la santé. Une migration manquante ou une écriture perdue n'interrompt pas l'inférence. Les compteurs ne sont donc pas un registre comptable exhaustif ; aucun historique n'est reconstruit avant activation.
+- Les compteurs distinguent les tentatives, les réponses acceptées/démarrages de flux, les 429 et les tokens déclarés par le fournisseur lorsque la réponse complète fournit un total valide. Les flux sont comptés au démarrage (leur fin et leurs tokens ne sont pas mesurés). Les autres routes historiques, les tests de connexion et les usages externes à AI HUB/ANGUS ne sont pas comptés. Pas d'estimation du quota restant ni de promesse de gratuité à partir de ces observations.
+- Une période de suspension expirée ne prouve pas qu'un fournisseur est de nouveau opérationnel. L'état affiché reste à revalider en attendant une observation. Les données journalières sont conservées dans D1 ; l'écran ne demande que le jour courant. Une politique de conservation/purge reste à définir.
+- Avant production : sauvegarder D1, vérifier le schéma historique, appliquer 0005 puis 0006 avec autorisation, compiler les deux Workers, puis vérifier l'affichage sur Safari et les routes réelles. Aucun changement de secret, autorisation ANGUS, offre ou fournisseur.
+
+Validation locale V3 : 62 tests simulés, dont tests SQL SQLite de l'agrégation et des suspensions, isolation des clés, autorisation de lecture et fonctionnement quand 0006 n'est pas appliquée. Pas de test des quotas fournisseur réels ni de déploiement.
