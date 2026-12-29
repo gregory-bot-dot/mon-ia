@@ -125,3 +125,51 @@ test("short requests and legacy routes keep their original timeouts",()=>{
   assert.equal(long.attemptTimeoutMs(primary,true),28000);
   assert.equal(long.attemptTimeoutMs({provider:"openrouter"},false),22000);
 });
+
+test("automatic chat reserves time for four independent providers, with a fixed deadline",async t=>{
+  const {autoChatPolicy}=await import("../ai-router.js");
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const policy=autoChatPolicy({provider:"groq",model:"openai/gpt-oss-120b",maxTokens:2048,workersCompatible:true});
+  const calls=[];
+  const result=await routeAI({policy,credentials:{groq:"g",openrouter:"o",gemini:"gem",cloudflare:"cf"},execute:async c=>{
+    calls.push([c.provider,c.timeoutMs]);
+    now+=c.timeoutMs;
+    if(c.provider!=="cloudflare") throw new DOMException("timeout","TimeoutError");
+    return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(calls,[["groq",15000],["openrouter",14000],["gemini",8000],["cloudflare",8000]]);
+  assert.equal(now-100000,45000);
+});
+
+test("automatic chat bypasses missing initial credentials, excludes native text binding for images and long output",async()=>{
+  const {autoChatPolicy}=await import("../ai-router.js");
+  const credentials={gemini:"gem",cloudflare:"cf"};
+  const result=await routeAI({policy:autoChatPolicy({provider:"groq",model:"openai/gpt-oss-120b",maxTokens:2048,workersCompatible:true}),credentials,execute:async c=>{
+    assert.equal(c.provider,"gemini");return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.equal(result.actualAttempts,1);
+  assert.equal(result.attempts[0].code,"CREDENTIAL_UNAVAILABLE");
+  for(const options of [{hasImages:true,maxTokens:2048},{hasImages:false,maxTokens:4096}]){
+    const policy=autoChatPolicy({provider:"openrouter",model:"nvidia/nemotron-3.5-super-vl:free",workersCompatible:true,...options});
+    assert.ok(policy.fallbacks({status:429}).every(c=>c.provider!=="cloudflare"));
+  }
+});
+
+test("ANGUS reserves a fourth distinct provider some execution time within 58s",async t=>{
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const policy=angusPolicy({primary:{provider:"groq",model:"openai/gpt-oss-120b"},hasOpenRouter:true,hasGemini:true,hasWorkersAI:true,complex:true});
+  const calls=[];
+  const result=await routeAI({policy,credentials:{groq:"g",openrouter:"o",gemini:"gem",cloudflare:"cf"},execute:async c=>{
+    calls.push([c.provider,c.timeoutMs]);
+    now+=c.timeoutMs;
+    if(c.provider!=="cloudflare") throw new DOMException("timeout","TimeoutError");
+    return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(calls,[["groq",18000],["openrouter",12000],["gemini",18000],["cloudflare",10000]]);
+  assert.equal(now-100000,58000);
+});

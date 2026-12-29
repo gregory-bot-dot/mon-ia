@@ -920,8 +920,9 @@ Ne modifie aucun fichier.
 `;
 let selectedProvider = currentProvider;
 let selectedModel = currentModel;
+const automatic = selectedProvider === "auto";
 
-if (selectedProvider === "auto") {
+if (automatic) {
   const detectedMode = currentMode === "auto"
     ? detectAutoMode("Analyse ce fichier, explique son fonctionnement, repère les bugs et propose des améliorations.")
     : currentMode;
@@ -935,6 +936,7 @@ if (selectedProvider === "auto") {
       headers: await getAuthHeaders(),
       body: JSON.stringify({
   provider: selectedProvider,
+  ...(automatic?{routing:"auto"}:{}),
   model: selectedModel,
   mode: selectedProvider === "auto" ? currentMode || "auto" : (currentMode === "auto" ? "auto" : currentMode),
   messages: [{ role: "user", content: prompt }],
@@ -1213,8 +1215,9 @@ async function prepareGitHubModification() {
   async function askAI(prompt, systemPrompt = "") {
   let selectedProvider = currentProvider;
   let selectedModel = currentModel;
+  const automatic = selectedProvider === "auto";
 
-  if (selectedProvider === "auto") {
+  if (automatic) {
     const detectedMode = currentMode === "auto"
       ? detectAutoMode(prompt)
       : currentMode;
@@ -1229,6 +1232,7 @@ async function prepareGitHubModification() {
     headers: await getAuthHeaders(),
     body: JSON.stringify({
       provider: selectedProvider,
+      ...(automatic?{routing:"auto"}:{}),
 model: selectedModel,
 mode: currentMode || "auto",
       systemPrompt: systemPrompt,
@@ -3077,8 +3081,8 @@ const PROVIDER_MODELS = {
   ]
 };
 
-let currentProvider = "groq";
-let currentModel = PROVIDER_MODELS.groq[0].value;
+let currentProvider = "auto";
+let currentModel = "";
 
 try {
   const savedProvider = localStorage.getItem("ai_hub_provider");
@@ -3953,6 +3957,7 @@ async function sendMessage() {
   ? currentProvider
   : "openrouter";
   let selectedModel = currentModel;
+  const automatic = selectedProvider === "auto";
   let storedText = text;
 
   if (pendingImage) {
@@ -3979,7 +3984,7 @@ async function sendMessage() {
       return;
     }
   }
-if (selectedProvider === "auto") {
+if (automatic) {
     const detectedMode = requestMode === "auto"
       ? detectAutoMode(text)
       : requestMode;
@@ -3997,13 +4002,14 @@ if (selectedProvider === "auto") {
   content: requestContent,
   mode: requestMode,
   provider: selectedProvider,
-  model: selectedModel
+  model: selectedModel,
+  automatic
 };
 
   box.value = "";
   clearPendingImage();
 
-  await runChat(session, storedText, requestContent, requestMode, selectedProvider, selectedModel);
+  await runChat(session, storedText, requestContent, requestMode, selectedProvider, selectedModel, automatic);
 }
 
 async function regenerate() {
@@ -4035,8 +4041,14 @@ async function regenerate() {
 
   let content = userMsg.content;
   let mode = currentMode;
-  let provider = "openrouter";
+  let provider = currentProvider;
   let model = currentModel;
+  let automatic = provider === "auto";
+  if(automatic) {
+    const selection=resolveAutoSelection(mode==="auto"?detectAutoMode(content):mode);
+    provider=selection.provider;
+    model=selection.model;
+  }
 
   if (lastRequest &&
     lastRequest.stored === userMsg.content) {
@@ -4044,12 +4056,13 @@ async function regenerate() {
   mode = lastRequest.mode;
   provider = lastRequest.provider || "openrouter";
   model = lastRequest.model || currentModel;
+  automatic = lastRequest.automatic === true;
 }
 
-  await runChat(session, userMsg.content, content, mode, provider, model);
+  await runChat(session, userMsg.content, content, mode, provider, model, automatic);
 }
 
-async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter", selectedModel = null) {
+async function runChat(session, storedText, requestContent, requestMode, selectedProvider = "openrouter", selectedModel = null, automatic = false) {
   isSending = true;
   document.getElementById("sendBtn").disabled = true;
   refreshActions();
@@ -4081,6 +4094,7 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
       headers: await getAuthHeaders(),
       body: JSON.stringify({
   provider: selectedProvider || "openrouter",
+  ...(automatic?{routing:"auto"}:{}),
   model: selectedModel,
   mode: requestMode,
   messages: messagesToSend,
@@ -4093,7 +4107,9 @@ async function runChat(session, storedText, requestContent, requestMode, selecte
       let msg = err.slice(0, 200);
 
       try {
-        msg = JSON.parse(err).error.message || msg;
+        const data=JSON.parse(err);
+        msg = typeof data.error==="string"?data.error:data.error?.message||msg;
+        if(Number.isFinite(data.retryAfterMs)&&data.retryAfterMs>0) msg+=" Reprise conseillée après "+new Date(Date.now()+data.retryAfterMs).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"})+".";
       } catch (e) {}
 
       throw new Error("HTTP " + response.status + " : " + msg);
