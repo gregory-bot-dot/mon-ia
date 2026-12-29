@@ -10,3 +10,5 @@ migrations/
 .wrangler/
 provider-catalog.js
 tests/
+
+mission-gateway.js

@@ -4,6 +4,7 @@
 // GitHub : lecture, écriture simple et commit multi-fichiers
 
 import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS, DEFAULT_MODELS } from "./provider-catalog.js";
+import { handleMissionGateway } from "./mission-gateway.js";
 
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -563,6 +564,10 @@ export default {
         headers: cors
       });
     }
+
+    // Les missions des applications sont authentifiées par ANGUS, pas par le Firebase AI HUB.
+    const missionGateway = await handleMissionGateway(request, cors);
+    if (missionGateway) return missionGateway;
 
         // AUTHENTIFICATION
     const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
