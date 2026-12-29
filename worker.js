@@ -3,11 +3,11 @@
 // Auth Firebase + Proxy IA multi-fournisseurs + sauvegarde KV
 // GitHub : lecture, écriture simple et commit multi-fichiers
 
-import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS, DEFAULT_MODELS } from "./provider-catalog.js";
+import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS } from "./provider-catalog.js";
 import { handleMissionGateway } from "./mission-gateway.js";
-import { providerFailure, withProviderHealth } from "./ai-provider-health.js";
+import { chatPolicy, routeAI } from "./ai-router.js";
+import { completeProvider } from "./ai-provider-adapters.js";
 import { chatOutputBudget, recentHistory } from "./ai-token-budget.js";
-import { fetchChatResponse } from "./ai-chat-transport.js";
 
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -19,55 +19,6 @@ const SYSTEM_PROMPT =
 
 const MAX_MESSAGES = 20;
 const MAX_BODY_SIZE = 8_000_000;
-
-function geminiSseAsOpenAI(body) {
-  const decoder = new TextDecoder();
-  const encoder = new TextEncoder();
-  let buffer = "";
-  function emit(line, controller) {
-    if (!line.startsWith("data:")) return;
-    let event;
-    try { event = JSON.parse(line.slice(5).trim()); } catch { return; }
-    if (event.error || event.candidates?.[0]?.finishReason === "MAX_TOKENS") {
-      throw new Error("Gemini stream incomplete");
-    }
-    const text = (event.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
-    if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({choices:[{delta:{content:text}}]}) + "\n\n"));
-  }
-  return body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      buffer += decoder.decode(chunk, {stream:true});
-      const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
-      for (const line of lines) emit(line, controller);
-    },
-    flush(controller) {
-      buffer += decoder.decode();
-      if (buffer) emit(buffer, controller);
-      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-    },
-  }));
-}
-
-function geminiContents(messages) {
-  const systemText = messages.filter(message => message.role === "system")
-    .map(message => typeof message.content === "string" ? message.content : "")
-    .filter(Boolean).join("\n\n");
-  const contents = messages.filter(message => message.role !== "system").map(message => {
-    const role = message.role === "assistant" ? "model" : "user";
-    if (typeof message.content === "string") return { role, parts: [{ text: message.content }] };
-    const parts = [];
-    for (const item of message.content || []) {
-      if (item.type === "text" && item.text) parts.push({ text: item.text });
-      if (item.type === "image_url" && item.image_url?.url?.startsWith("data:")) {
-        const match = item.image_url.url.match(/^data:([^;]+);base64,(.+)$/);
-        if (match) parts.push({ inlineData: { mimeType: match[1], data: match[2] } });
-      }
-    }
-    return { role, parts };
-  }).filter(item => item.parts.length);
-  return { systemText, contents };
-}
 
 // ========================================
 // REPONSES JSON
@@ -2308,104 +2259,29 @@ body.systemPrompt =
       return json({ error: "Clé API " + provider.label + " absente ou non testée dans AI HUB." }, 503, cors);
     }
 
-    const candidates = [{ name:providerName, model:selectedModel }];
-    if (!hasImages) {
-      if (providerName === "openrouter" && selectedModel !== DEFAULT_MODELS.openrouter) {
-        candidates.push({name:"openrouter", model:DEFAULT_MODELS.openrouter});
-      }
-      if (providerName !== "groq") candidates.push({name:"groq", model:DEFAULT_MODELS.groq});
-      else candidates.push({name:"openrouter", model:DEFAULT_MODELS.openrouter});
-    }
-    // Preserve image capability: never send image parts to a text-only Groq
-    // model. Use an existing vision model when the selected Groq cannot help.
-    if (hasImages && providerName === "groq") {
-      candidates.push({name:"openrouter", model:MODELS.vision[0]});
-    }
-    const deadline = Date.now() + 45000;
     const maxTokens = chatOutputBudget(mode, messages);
-
-    async function callProvider(name, model, key, timeoutMs) {
-      const target = AI_PROVIDERS[name];
-      let response;
-      if (name === "gemini") {
-        const mapped = geminiContents(messages);
-        const endpoint = target.endpoint + "/" + model + (stream ? ":streamGenerateContent?alt=sse" : ":generateContent");
-        response = await fetchChatResponse(endpoint, {
-          method: "POST",
-          headers: {"x-goog-api-key":key, "Content-Type":"application/json"},
-          body: JSON.stringify({
-            contents:mapped.contents,
-            ...(mapped.systemText ? {systemInstruction:{parts:[{text:mapped.systemText}]}} : {}),
-            generationConfig:{maxOutputTokens:maxTokens},
-          }),
-        }, {stream, timeoutMs});
-        if (stream) return new Response(geminiSseAsOpenAI(response.body), {status:200, headers:{"Content-Type":"text/event-stream"}});
-        let data;
-        try { data = await response.json(); } catch { throw providerFailure(502, "INVALID_RESPONSE"); }
-        if (data.candidates?.[0]?.finishReason === "MAX_TOKENS") throw providerFailure(502, "OUTPUT_TRUNCATED");
-        const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
-        if (!text.trim()) throw providerFailure(502,"EMPTY_RESPONSE");
-        return Response.json({choices:[{message:{role:"assistant",content:text}}]});
-      }
-
-      // Only allow the built-in free OpenRouter IDs and fixed endpoints.
-      if (name === "openrouter" && model !== "openrouter/free" && !model.endsWith(":free")) {
-        throw providerFailure(402, "PAID_MODEL_BLOCKED");
-      }
-      response = await fetchChatResponse(target.endpoint, {
-        method:"POST",
-        headers:{Authorization:"Bearer " + key, "Content-Type":"application/json", ...(name === "openrouter" ? {"X-Title":"AI HUB"} : {})},
-        body:JSON.stringify({model, messages, stream, max_tokens:maxTokens}),
-      }, {stream, timeoutMs});
-      if (stream) return response;
-      let data;
-      try { data = await response.json(); } catch { throw providerFailure(502,"INVALID_RESPONSE"); }
-      if (data.choices?.[0]?.finish_reason === "length") throw providerFailure(502,"OUTPUT_TRUNCATED");
-      if (typeof data.choices?.[0]?.message?.content !== "string" || !data.choices[0].message.content.trim()) throw providerFailure(502,"EMPTY_RESPONSE");
-      return Response.json(data);
+    const credentials = {groq:await keyFor("groq"),openrouter:await keyFor("openrouter")};
+    if (providerName === "gemini") credentials.gemini = await keyFor("gemini");
+    const routed = await routeAI({
+      policy:chatPolicy({provider:providerName,model:selectedModel,hasImages,maxTokens}),
+      credentials,db:env.DB,
+      execute:candidate => completeProvider({...candidate,profile:"chat",messages,stream,maxTokens}),
+    });
+    for (const attempt of routed.attempts) {
+      if (!attempt.success) console.warn("[AI HUB] chat provider failure",attempt);
     }
-
-    let activeProvider = providerName;
-    let activeModel = selectedModel;
-    let upstream = null;
-    let failureStatus = 502;
-    let failureCode = "PROVIDER_UNAVAILABLE";
-    let attempted = 0;
-    let fallbackAttempted = false;
-    const visited = new Set();
-    for (const candidate of candidates) {
-      if (Date.now() >= deadline || attempted >= 3) break;
-      const {name, model} = candidate;
-      const id = name + ":" + model;
-      if (visited.has(id)) continue;
-      visited.add(id);
-      if (hasImages && name === "groq") continue;
-      if (name !== providerName || model !== selectedModel) fallbackAttempted = true;
-      const key = await keyFor(name);
-      if (!key) continue;
-      try {
-        upstream = await withProviderHealth({db:env.DB,providerId:name,key,modelId:model,deadline,attemptMs:maxTokens > 2048 ? 25000 : 15000}, timeout => {
-          attempted++;
-          return callProvider(name, model, key, timeout);
-        });
-        activeProvider = name;
-        activeModel = model;
-        break;
-      } catch (error) {
-        failureStatus = Number(error?.status) || 502;
-        failureCode = error?.providerCode || (error?.name === "TimeoutError" || error?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR");
-        console.warn("[AI HUB] chat provider failure", {provider:name,model,status:failureStatus,code:failureCode});
-        if (!(failureStatus === 404 || failureStatus === 408 || failureStatus === 429 || failureStatus >= 500)) break;
-      }
-    }
-
-    if (!upstream) {
+    if (!routed.ok) {
+      const last = routed.attempts.at(-1);
+      const failureCode = last?.code || "PROVIDER_UNAVAILABLE";
       return json({
         error: failureCode === "COOLDOWN" ? "Fournisseurs temporairement limités. Réessayez après le délai de reprise." : "Aucune réponse IA complète disponible (" + failureCode + ").",
-        code:failureCode, provider:providerName, model:selectedModel,
-        fallbackAttempted, status:failureStatus,
-      }, 502, cors);
+        code:failureCode,provider:providerName,model:selectedModel,
+        fallbackAttempted:routed.fallbackAttempted,status:last?.status || 502,
+      },502,cors);
     }
+    const upstream = routed.value.response;
+    const activeProvider = routed.selected.provider;
+    const activeModel = routed.selected.model;
 
     return new Response(upstream.body, {
       status: 200,
@@ -2416,9 +2292,7 @@ body.systemPrompt =
         "Cache-Control": "no-cache",
         "X-AI-HUB-Provider": activeProvider,
         "X-AI-HUB-Model": activeModel,
-        "X-AI-HUB-Fallback": String(
-  activeProvider !== providerName || activeModel !== selectedModel
-),
+        "X-AI-HUB-Fallback": String(routed.fallbackUsed),
                 ...cors
       }
     });

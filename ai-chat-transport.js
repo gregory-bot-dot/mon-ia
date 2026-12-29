@@ -1,10 +1,11 @@
 import { providerFailure } from "./ai-provider-health.js";
+import { classifyProviderError, statusFromErrorPayload } from "./ai-provider-errors.js";
 
 const STREAM_IDLE_MS = 30000;
 const STREAM_MAX_MS = 120000;
 const STREAM_PREFIX_MAX_BYTES = 262144;
 
-function sseInspector() {
+function sseInspector(providerId,retryAfter) {
   const decoder = new TextDecoder();
   let buffer = "";
   let hasContent = false;
@@ -16,10 +17,7 @@ function sseInspector() {
     let event;
     try { event = JSON.parse(value); } catch { return; }
     if (event.error) {
-      const code = event.error.code;
-      const upstreamStatus = Number(code);
-      const status = upstreamStatus >= 400 && upstreamStatus <= 599 ? upstreamStatus : /rate.limit|quota/i.test(String(code)) ? 429 : 502;
-      throw providerFailure(status, "STREAM_HTTP_" + status);
+      throw classifyProviderError(providerId,statusFromErrorPayload(event),retryAfter,event);
     }
     const choice = event.choices?.[0];
     const candidate = event.candidates?.[0];
@@ -49,29 +47,51 @@ function sseInspector() {
   };
 }
 
+// Bound error metadata independently; never retain raw upstream text.
+async function readErrorPayload(response) {
+  if (!response.body) return null;
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let raw = "";
+  let timer;
+  try {
+    const limit = new Promise((_,reject) => {timer = setTimeout(() => reject(new Error("Error body timeout")),300);});
+    while (true) {
+      const part = await Promise.race([reader.read(),limit]);
+      if (part.done) break;
+      bytes += part.value.byteLength;
+      if (bytes > 16384) return null;
+      raw += decoder.decode(part.value,{stream:true});
+    }
+    raw += decoder.decode();
+    return JSON.parse(raw);
+  } catch { return null; }
+  finally {clearTimeout(timer); void reader.cancel().catch(() => {});}
+}
+
 // The attempt timeout covers headers, non-streaming response bodies, or first
 // actual assistant content. Heartbeats alone do not count as a successful start.
 // Once a stream is exposed to the client, never replay the prompt.
-export async function fetchChatResponse(endpoint, options, {stream, timeoutMs}) {
+export async function fetchChatResponse(endpoint, options, {stream, timeoutMs, providerId}) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new DOMException("Provider timeout", "TimeoutError")), timeoutMs);
   try {
     const response = await fetch(endpoint, {...options, signal:controller.signal});
     if (!response.ok) {
-      // Do not leak upstream response text, which may contain secrets or prompts.
-      if (response.body) void response.body.cancel().catch(() => {});
-      throw providerFailure(response.status, "HTTP_" + response.status, response.headers.get("Retry-After"));
+      const payload = await readErrorPayload(response);
+      throw classifyProviderError(providerId,response.status,response.headers.get("Retry-After"),payload);
     }
     if (!stream) {
       const raw = await response.text();
-      return new Response(raw, {status:200, headers:{"Content-Type":response.headers.get("Content-Type") || "application/json"}});
+      return new Response(raw, {status:200, headers:{"Content-Type":response.headers.get("Content-Type") || "application/json",...(response.headers.has("Retry-After") ? {"Retry-After":response.headers.get("Retry-After")} : {})}});
     }
     if (!response.body || !response.headers.get("Content-Type")?.toLowerCase().includes("text/event-stream")) {
       if (response.body) void response.body.cancel().catch(() => {});
       throw providerFailure(502, "INVALID_STREAM");
     }
     const reader = response.body.getReader();
-    const inspector = sseInspector();
+    const inspector = sseInspector(providerId,response.headers.get("Retry-After"));
     const pending = [];
     let prefixBytes = 0;
     try {

@@ -237,3 +237,119 @@ test("an explicit OpenRouter account quota skips other OpenRouter models and per
   assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","openai/gpt-oss-20b"]);
   assert.ok(await getProviderCooldown(db,"openrouter",await credentialScope("or-test-key"),"google/gemma-4-26b-a4b-it:free")>0);
 });
+
+test("chat 120b quota, OpenRouter fails, smaller Groq resumes on the third attempt",async t=>{
+  const {db}=database(t);
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const model=JSON.parse(options.body).model;calls.push(model);
+    if(model==="openai/gpt-oss-120b") return Response.json({error:{code:"rate_limit_exceeded",message:"tokens per day"}},{status:429});
+    if(model==="openrouter/free") return new Response("",{status:404});
+    return ok("small model");
+  });
+  const result=await worker.fetch(chatRequest(),envFor(db));
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get("X-AI-HUB-Model"),"openai/gpt-oss-20b");
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","openai/gpt-oss-20b"]);
+});
+
+test("chat account-wide OpenRouter error blocks all other OpenRouter models for ANGUS",async t=>{
+  const {db,sqlite}=database(t);const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const model=JSON.parse(options.body).model;calls.push(model);
+    if(model==="openrouter/free") return Response.json({error:{code:429,message:"free-models-per-day"}},{status:429});
+    if(model.startsWith("openai/")) return ok();
+    assert.fail("account limit must block specialist model");
+  });
+  const env=envFor(db);
+  const result=await worker.fetch(chatRequest({provider:"openrouter"}),env);
+  assert.equal(result.headers.get("X-AI-HUB-Provider"),"groq");
+  const scope=await credentialScope("or-test-key");
+  assert.ok(await getProviderCooldown(db,"openrouter",scope,"google/gemma-4-26b-a4b-it:free")>3500000);
+  sqlite.exec("UPDATE ai_runtime_application_grants SET enabled=0 WHERE provider_id='groq'");
+  const mission=await worker.fetch(angusRequest(),env);
+  assert.equal(mission.status,502);
+  assert.deepEqual(calls,["openrouter/free","openai/gpt-oss-120b"]);
+});
+
+test("chat fallback on tool_use_failed uses the same classifier as ANGUS",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    calls.push(JSON.parse(options.body).model);
+    return calls.length===1 ? Response.json({error:{code:"tool_use_failed",message:"Tool choice none"}},{status:400}) : ok();
+  });
+  const result=await worker.fetch(chatRequest(),envFor(null));
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get("X-AI-HUB-Provider"),"openrouter");
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free"]);
+});
+
+test("chat images never reach Groq or the selected text-only OpenRouter model",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const payload=JSON.parse(options.body);calls.push(payload.model);
+    assert.ok(payload.messages.at(-1).content.some(part=>part.type==="image_url"));
+    return ok();
+  });
+  const messages=[{role:"user",content:[{type:"text",text:"Décris"},{type:"image_url",image_url:{url:"data:image/png;base64,AAAA"}}]}];
+  for (const body of [{provider:"groq"},{provider:"openrouter",model:"particle-ai/particle-1:free"}]) {
+    const response=await worker.fetch(chatRequest({...body,messages}),envFor(null));
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get("X-AI-HUB-Model"),"nvidia/nemotron-3.5-super-vl:free");
+  }
+  assert.deepEqual(calls,["nvidia/nemotron-3.5-super-vl:free","nvidia/nemotron-3.5-super-vl:free"]);
+});
+
+test("error bodies and arbitrary credential-like content never appear in ANGUS diagnostics",async t=>{
+  const privateText="PRIVATE-PROMPT-AND-SECRET";
+  t.mock.method(globalThis,"fetch",async()=>Response.json({error:{code:privateText,message:privateText}},{status:401}));
+  const {db}=database(t);
+  const result=await worker.fetch(angusRequest(),envFor(db));
+  assert.equal(result.status,401);
+  const raw=await result.text();
+  assert.ok(!raw.includes(privateText));
+  assert.equal(JSON.parse(raw).diagnostic.code,"HTTP_401");
+});
+
+test("HTTP 200 with embedded rate limit is not accepted as a completed response",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    calls.push(JSON.parse(options.body).model);
+    return calls.length===1 ? Response.json({error:{code:429,message:"quota"}}) : ok();
+  });
+  const result=await worker.fetch(chatRequest(),envFor(null));
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get("X-AI-HUB-Provider"),"openrouter");
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free"]);
+});
+
+test("once chat streams content, a later provider error is not replayed to a fallback",async t=>{
+  const calls=[];const encoder=new TextEncoder();
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    calls.push(JSON.parse(options.body).model);
+    return new Response(new ReadableStream({start(c){
+      c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'));
+      c.enqueue(encoder.encode('data: {"error":{"code":429,"message":"quota"}}\n\n'));
+      c.close();
+    }}),{headers:{"Content-Type":"text/event-stream"}});
+  });
+  const result=await worker.fetch(chatRequest({stream:true}),envFor(null));
+  assert.equal(result.status,200);
+  await assert.rejects(result.text(),e=>e.status===429);
+  assert.deepEqual(calls,["openai/gpt-oss-120b"]);
+});
+
+test("ANGUS rejects entirely invalid supplied images rather than fabricating a text-only analysis",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>assert.fail("no upstream request"));
+  const {db}=database(t);
+  const response=await worker.fetch(angusRequest({mode:"image_analysis",images:[{mimeType:"bad",data:"AAAA"}]}),envFor(db));
+  assert.equal(response.status,400);
+  assert.equal((await response.json()).code,"INVALID_IMAGES");
+  assert.equal(mock.mock.callCount(),0);
+});

@@ -4,15 +4,11 @@
 import { getActiveApplicationProviderCredential } from "./provider-management.js";
 
 import { ANGUS_PROVIDERS as PROVIDERS } from "./provider-catalog.js";
-import { providerFailure, withProviderHealth } from "./ai-provider-health.js";
+import { providerFailure } from "./ai-provider-health.js";
+import { eligibleForFallback, diagnosticFor } from "./ai-provider-errors.js";
+import { angusPolicy, routeAI } from "./ai-router.js";
+import { completeProvider } from "./ai-provider-adapters.js";
 import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
-
-function eligibleForFallback(error) {
-  if (error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError") return true;
-  const status = Number(error?.status);
-  if (status === 400 && error?.providerCode === "tool_use_failed") return true;
-  return status === 404 || status === 408 || status === 429 || status >= 500 || error?.message === "AI_PROVIDER_EMPTY_RESPONSE";
-}
 
 async function activeKey(env, userId, providerId) {
   try {
@@ -95,67 +91,7 @@ function buildMessages(input) {
   return messages;
 }
 
-async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 35000, modelOverride = null) {
-  const provider = PROVIDERS[providerId];
-  const model = mode === "image_analysis" && provider.visionModel
-    ? provider.visionModel
-    : (modelOverride || provider.model);
-  const prompt = messages.at(-1)?.content;
-  const maxTokens = angusOutputBudget(mode, prompt);
-  if (providerId === "openrouter" && model !== "openrouter/free" && !model.endsWith(":free")) {
-    throw providerFailure(402, "PAID_MODEL_BLOCKED");
-  }
-  const response = await fetch(provider.endpoint, {
-    method: "POST",
-    headers: {
-      Authorization: "Bearer " + apiKey,
-      "Content-Type": "application/json",
-      ...(providerId === "openrouter" ? { "X-Title": "AI HUB ANGUS" } : {}),
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      stream: false,
-      temperature: 0.2,
-      max_tokens: maxTokens,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!response.ok) {
-    const responseText = await response.text().catch(() => "");
-    let providerCode = "";
-    let providerMessage = "";
-    try {
-      const payload = JSON.parse(responseText);
-      const detail = payload?.error && typeof payload.error === "object"
-        ? payload.error
-        : payload;
-      providerCode = String(detail?.code || payload?.code || detail?.type || "").slice(0, 80);
-      providerMessage = String(detail?.message || detail?.error || payload?.message || "").replace(/(?:Bearer\s+)[A-Za-z0-9._~-]+/gi, "[secret masqué]").replace(/\b(sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9_-]{8,})\b/g, "[secret masqué]").replace(/\s+/g, " ").trim().slice(0, 240);
-    } catch {
-      providerMessage = "";
-    }
-    const error = new Error("AI_PROVIDER_HTTP_" + response.status);
-    error.status = response.status;
-    error.retryAfter = response.headers.get("Retry-After") || (response.status === 429 && /tokens per day|\bTPD\b|daily/i.test(providerMessage) ? "3600" : null);
-    error.providerWide = response.status === 429 && providerId === "openrouter" && /free-models-per-day|account-wide|key-wide|requests per day for (?:your|this) (?:key|account)/i.test(providerMessage);
-    error.providerCode = providerCode;
-    error.providerMessage = providerMessage;
-    throw error;
-  }
-  let data;
-  try { data = await response.json(); } catch { throw providerFailure(502, "INVALID_RESPONSE"); }
-  if (data?.choices?.[0]?.finish_reason === "length") {
-    const error = new Error("AI_PROVIDER_OUTPUT_TRUNCATED");
-    error.status = 502;
-    error.providerCode = "OUTPUT_TRUNCATED";
-    throw error;
-  }
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || !content.trim()) {
-    throw providerFailure(502, "EMPTY_RESPONSE");
-  }
-  if (mode === "mission_plan") {
+function validateMissionPlan(content) {
     let plan;
     try { plan = JSON.parse(content); } catch { throw providerFailure(502, "INVALID_PLAN_JSON"); }
     const fields = ["title", "objective", "clarificationQuestions", "steps"];
@@ -170,8 +106,6 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
           !Array.isArray(step.dependsOn) || !step.dependsOn.every(dep => Number.isInteger(dep) && dep >= 0 && dep < index))) {
       throw providerFailure(502, "INVALID_PLAN_SCHEMA");
     }
-  }
-  return content.trim();
 }
 
 function decodeSignature(value) {
@@ -244,16 +178,13 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),
   ]);
-  let attempted = 0;
-  let deadline;
-  async function guardedCall(id, key, messages, mode, timeout, override = null) {
-    const model = mode === "image_analysis" && PROVIDERS[id].visionModel ? PROVIDERS[id].visionModel : override || PROVIDERS[id].model;
-    return withProviderHealth({db:env.DB,providerId:id,key,modelId:model,deadline,attemptMs:timeout}, budget => {
-      attempted++;
-      return callProvider(id, key, messages, mode, budget, override);
+  const messages = buildMessages(input);
+  const imageMode = messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url"));
+  if (input.mode === "image_analysis" && Array.isArray(input.images) && input.images.length > 0 && !imageMode) {
+    return new Response(JSON.stringify({error:"Aucune image valide à analyser.",code:"INVALID_IMAGES"}),{
+      status:400,headers:{"Content-Type":"application/json; charset=utf-8",...cors},
     });
   }
-  const imageMode = input.mode === "image_analysis" && Array.isArray(input.images) && input.images.length > 0;
   const primaryId = imageMode
     ? (openrouterKey ? "openrouter" : null)
     : (groqKey ? "groq" : openrouterKey ? "openrouter" : null);
@@ -264,86 +195,39 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     });
   }
   const fallbackId = !imageMode && primaryId === "groq" && openrouterKey ? "openrouter" : null;
-  const keys = { groq: groqKey, openrouter: openrouterKey };
-  const messages = buildMessages(input);
-  let usedProvider = primaryId;
-  let usedModel = imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model;
-  let content;
-  deadline = Date.now() + 58000;
+  const primary = {provider:primaryId,model:imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model};
   const complex = input.mode === "mission_plan" || input.mode === "image_analysis" || input.message.length > 2000 ||
     /VÉRIFICATEUR INDÉPENDANT ANGUS|RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(input.message);
-  try {
-    content = await guardedCall(primaryId, keys[primaryId], messages, input.mode, complex ? 28000 : 18000);
-    usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
-      ? PROVIDERS[primaryId].visionModel
-      : PROVIDERS[primaryId].model;
-  } catch (error) {
-    const useSmallGroq = !imageMode && primaryId === "groq" && Number(error?.status) === 429;
-    const openrouterOnlyFallback = !imageMode && primaryId === "openrouter" && openrouterKey;
-    if ((!fallbackId && !useSmallGroq && !openrouterOnlyFallback) || !eligibleForFallback(error)) {
-      const status = Number(error?.status) || 502;
-      const diagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      console.error("[AI_HUB_ANGUS_AI] primary provider failed", diagnostic);
-      return new Response(JSON.stringify({ error: "Le fournisseur IA principal a échoué.", code: "AI_PROVIDER_FAILED", provider: primaryId, diagnostic, retryable: eligibleForFallback(error) }), {
-        status: status >= 400 && status <= 599 ? status : 502,
-        headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
+  const maxTokens = angusOutputBudget(input.mode,messages.at(-1)?.content);
+  const routed = await routeAI({
+    policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey}),
+    credentials:{groq:groqKey,openrouter:openrouterKey},db:env.DB,
+    execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens,
+      validateContent:input.mode === "mission_plan" ? validateMissionPlan : undefined}),
+  });
+  const primaryDiagnostic = routed.attempts[0] || diagnosticFor(primary,routed.primaryError);
+  const fallbackAttempts = routed.attempts.slice(1);
+  if (!routed.ok) {
+    if (!routed.fallbackAvailable || !eligibleForFallback(routed.primaryError)) {
+      const status = primaryDiagnostic.status || 502;
+      console.error("[AI_HUB_ANGUS_AI] primary provider failed",primaryDiagnostic);
+      return new Response(JSON.stringify({error:"Le fournisseur IA principal a échoué.",code:"AI_PROVIDER_FAILED",provider:primaryId,diagnostic:primaryDiagnostic,retryable:eligibleForFallback(routed.primaryError)}),{
+        status:status >= 400 && status <= 599 ? status : 502,
+        headers:{"Content-Type":"application/json; charset=utf-8",...cors},
       });
     }
-    const dailyQuota = useSmallGroq && /tokens per day|\bTPD\b|daily/i.test(error?.providerMessage || "");
-    const generic = fallbackId ? [{ provider: "openrouter", model: PROVIDERS.openrouter.model }] : [];
-    const secondary = useSmallGroq ? [{ provider: "groq", model: PROVIDERS.groq.quotaFallbackModel }] : [];
-    const specialist = fallbackId || openrouterOnlyFallback ? PROVIDERS.openrouter.fallbackModels.map(model => ({ provider: "openrouter", model })) : [];
-    // Give the smaller Groq model a chance before exhausting the deadline
-    // on several OpenRouter specialists. Keep OpenRouter Free first.
-    const candidates = dailyQuota
-      ? [...generic, ...secondary, ...specialist]
-      : [...generic, ...specialist.slice(0, 1), ...secondary, ...specialist.slice(1)];
-    const fallbackAttempts = [];
-    let openrouterDenied = primaryId === "openrouter" && error?.providerWide === true;
-    let smallGroqAttempted = false;
-    for (const candidate of candidates) {
-      if (attempted >= 4 || Date.now() >= deadline) break;
-      if (candidate.provider === "openrouter" && openrouterDenied) continue;
-      const reserve = candidate.provider === "openrouter" && useSmallGroq && !smallGroqAttempted ? 12000 : 0;
-      const maxAttempt = complex ? 22000 : 15000;
-      const timeout = Math.min(maxAttempt, deadline - Date.now() - reserve);
-      if (timeout < 1000) continue;
-      if (candidate.provider === "groq") smallGroqAttempted = true;
-      try {
-        content = await guardedCall(candidate.provider, keys[candidate.provider], messages, input.mode, timeout, candidate.model);
-        usedProvider = candidate.provider;
-        usedModel = candidate.model;
-        fallbackAttempts.push({ ...candidate, status: 200, success: true });
-        break;
-      } catch (candidateError) {
-        fallbackAttempts.push({
-          ...candidate,
-          status: Number(candidateError?.status) || 0,
-          code: String(candidateError?.providerCode || (candidateError?.name === "TimeoutError" || candidateError?.name === "AbortError" ? "TIMEOUT" : candidateError instanceof TypeError ? "NETWORK_ERROR" : candidateError?.message === "AI_PROVIDER_EMPTY_RESPONSE" ? "EMPTY_RESPONSE" : "")),
-          message: String(candidateError?.providerMessage || candidateError?.name || "Erreur").slice(0, 240),
-          success: false,
-        });
-        if (candidate.provider === "openrouter" && ([401, 402, 403].includes(Number(candidateError?.status)) || candidateError?.providerWide)) openrouterDenied = true;
-      }
-    }
-    console.info("[AI_HUB_ANGUS_AI] fallback model attempts", {
-      primaryProvider: primaryId,
-      primaryStatus: Number(error?.status) || 0,
-      attempts: fallbackAttempts,
-      selectedModel: content ? usedModel : null,
+    const fallbackDiagnostic = {provider:fallbackId || primaryId,attempts:fallbackAttempts};
+    const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "erreur non classée")).join(" ; ");
+    console.error("[AI_HUB_ANGUS_AI] provider chain failed",{primary:primaryDiagnostic,fallback:fallbackDiagnostic});
+    return new Response(JSON.stringify({error:"Échec IA — " + (summary || "aucun secours disponible") + ".",code:"AI_PROVIDER_FALLBACK_FAILED",provider:primaryId,fallback:fallbackId,primaryDiagnostic,fallbackDiagnostic}),{
+      status:502,headers:{"Content-Type":"application/json; charset=utf-8",...cors},
     });
-    if (!content) {
-      const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      const fallbackDiagnostic = { provider: fallbackId || (openrouterOnlyFallback ? "openrouter" : "groq"), attempts: fallbackAttempts };
-      // ANGUS limite les détails affichés : placer les statuts des secours AVANT le message Groq.
-      const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "erreur non classée")).join(" ; ");
-      console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });
-      return new Response(JSON.stringify({ error: "Échec IA — " + (summary || "aucun secours disponible") + ".", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
-        status: 502,
-        headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
-      });
-    }
   }
+  const {content} = routed.value;
+  const {provider:usedProvider,model:usedModel} = routed.selected;
+  if (routed.fallbackUsed) console.info("[AI_HUB_ANGUS_AI] fallback model attempts",{
+    primaryProvider:primaryId,primaryStatus:primaryDiagnostic.status,attempts:fallbackAttempts,selectedModel:usedModel,
+  });
   if (input.mode === "mission_plan") {
     let diagnostic = { jsonValid: false, expectedKeys: false, contentLength: content.length };
     try {
@@ -370,7 +254,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     content,
     provider: usedProvider,
     model: usedModel,
-    fallbackUsed: usedProvider !== primaryId || usedModel !== (imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model),
+    fallbackUsed: routed.fallbackUsed,
   }), {
     status: 200,
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors },
