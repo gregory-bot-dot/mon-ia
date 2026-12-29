@@ -11,7 +11,7 @@ function reply(error, status, cors, code) {
   });
 }
 
-export async function handleMissionGateway(request, env, cors) {
+export async function handleMissionGateway(request, cors) {
   const url = new URL(request.url);
   if (url.pathname !== MISSION_GATEWAY_BASE && !url.pathname.startsWith(MISSION_GATEWAY_BASE + "/")) {
     return null;
@@ -65,14 +65,12 @@ export async function handleMissionGateway(request, env, cors) {
     }
     headers["Content-Type"] = "application/json";
   }
-  if (!env.ANGUS_API || typeof env.ANGUS_API.fetch !== "function") {
-    return reply("Liaison interne ANGUS indisponible.", 503, cors, "ANGUS_BINDING_UNAVAILABLE");
-  }
   try {
-    const upstream = await env.ANGUS_API.fetch(new Request(ANGUS_MISSIONS_URL + suffix, {
+    const upstream = await fetch(ANGUS_MISSIONS_URL + suffix, {
       method: request.method, headers, ...(plan ? { body } : {}), redirect: "error",
-    }));
+    });
     // Les erreurs métier et autorisations ANGUS sont conservées sans retry.
+    console.info("[AI_HUB_MISSION_GATEWAY] upstream response", { operation: plan ? "plan" : advance ? "advance" : "read", status: upstream.status });
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
@@ -81,7 +79,8 @@ export async function handleMissionGateway(request, env, cors) {
         ...cors,
       },
     });
-  } catch {
+  } catch (error) {
+    console.warn("[AI_HUB_MISSION_GATEWAY] upstream failure", { operation: plan ? "plan" : advance ? "advance" : "read", errorType: error instanceof Error ? error.name : "unknown" });
     return reply("ANGUS est momentanément inaccessible via AI HUB.", 502, cors, "ANGUS_UNAVAILABLE");
   }
 }
