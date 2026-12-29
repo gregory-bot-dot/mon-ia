@@ -12,3 +12,7 @@ migrations_dir = "migrations"
 
 [ai]
 binding = "AI"
+
+[[services]]
+binding = "ANGUS_API"
+service = "angus-api"
