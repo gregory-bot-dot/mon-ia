@@ -154,3 +154,4 @@
 .provider-health-state[data-state="cooldown"] { background:#46351b; color:#ffda8b; }
 .provider-health-state[data-state="observed_success"] { background:#103a31; color:#96efcb; }
 .provider-health-state[data-state="unconfirmed_after_error"] { background:#432637; color:#ffb6c8; }
+.provider-supervision-card a { color:#7dd3fc; text-decoration:underline; }

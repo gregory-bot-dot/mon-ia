@@ -161,7 +161,7 @@ body.authenticated #authScreen {
 
 <link rel="stylesheet" href="design-v2.css">
   <link rel="stylesheet" href="design-v3.css">
-  <link rel="stylesheet" href="provider-management.css?v=supervision-v3">
+  <link rel="stylesheet" href="provider-management.css?v=discovery-v4">
   <link rel="stylesheet" href="service-management.css">
 </head>
 
@@ -535,6 +535,7 @@ body.authenticated #authScreen {
   <option value="groq">Groq — Gratuit</option>
   <option value="openrouter">OpenRouter — Gratuit</option>
   <option value="gemini">Google Gemini — Gratuit (modèles vérifiés)</option>
+  <option value="cloudflare" id="workersAIOption" disabled>Cloudflare Workers AI — activation requise</option>
 </select>
 
   <select id="modelSelect" onchange="changeModel(this.value)">
@@ -3065,6 +3066,7 @@ const PROVIDER_MODELS = {
     { value: "particle-ai/particle-1:free", label: "Particle" },
     { value: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron Vision" }
   ],
+  cloudflare: [{ value: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", label: "Llama 3.3 70B — expérimental" }],
   gemini: [
     { value: "gemini-helium", label: "Gemini Helium — gratuit" },
     { value: "gemini-4-hydrogen", label: "Gemini Hydrogen — gratuit" }
@@ -3076,7 +3078,7 @@ let currentModel = PROVIDER_MODELS.groq[0].value;
 
 try {
   const savedProvider = localStorage.getItem("ai_hub_provider");
-  if (PROVIDER_MODELS[savedProvider]) currentProvider = savedProvider;
+  if (PROVIDER_MODELS[savedProvider] && savedProvider !== "cloudflare") currentProvider = savedProvider;
 
   const savedModel = localStorage.getItem("ai_hub_model");
   if (
@@ -3124,6 +3126,7 @@ function updateProviderModels() {
 
 function changeProvider(provider) {
   if (!PROVIDER_MODELS[provider]) return;
+  if (provider === "cloudflare" && document.getElementById("workersAIOption")?.disabled !== false) { updateProviderModels(); return; }
 
   currentProvider = provider;
   currentModel = provider === "auto"
@@ -4202,6 +4205,7 @@ const modelUsed = [
 // ==========================================
 function initializeApp() {
   updateProviderModels();
+  if (typeof window.refreshFreeProviderDiscovery === "function") void window.refreshFreeProviderDiscovery();
   const btn = document.querySelector(
     '.mode[data-mode="' + currentMode + '"]'
   );
@@ -4282,7 +4286,7 @@ function initializeApp() {
   }
 })();
 </script>
-<script src="provider-management-ui.js?v=supervision-v3"></script>
+<script src="provider-management-ui.js?v=discovery-v4"></script>
 <script src="service-management-ui.js"></script>
 </body>
 </html>

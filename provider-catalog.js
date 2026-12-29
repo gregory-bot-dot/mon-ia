@@ -1,3 +1,4 @@
+import { WORKERS_AI_MODEL, WORKERS_AI_LABEL } from "./free-provider-discovery.js";
 // Source unique des fournisseurs intégrés à AI HUB.
 // Les adaptateurs conservent les contrats existants : chat, administration, ANGUS.
 // Ce catalogue ne constitue pas une confirmation des quotas ou tarifs en temps réel.
@@ -56,6 +57,7 @@ export const CHAT_PROVIDERS = Object.freeze({
   groq: chatProvider("groq", "Groq", "GROQ_API_KEY"),
   gemini: chatProvider("gemini", "Gemini"),
   openrouter: chatProvider("openrouter", "OpenRouter", "Ai-Hub"),
+  cloudflare: Object.freeze({label:WORKERS_AI_LABEL,models:Object.freeze([WORKERS_AI_MODEL])}),
 });
 export const CHAT_MODES = Object.freeze({
   auto: Object.freeze([OPENROUTER.main]),

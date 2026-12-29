@@ -50,11 +50,17 @@ export async function handleProviderManagement(request, env, auth, cors) {
   if (!url.pathname.startsWith("/api/v1/providers")) return null;
   const userId = auth && auth.user && auth.user.localId;
   if (!userId) return reply({ error: "Session utilisateur invalide." }, 401, cors);
+  if (url.pathname === "/api/v1/providers/discovery") {
+    if (request.method !== "GET") return reply({error:"Méthode non autorisée."},405,cors);
+    if (!auth.aiHubSession) return reply({error:"Session AI HUB requise pour le catalogue."},403,cors);
+    const {discoverySnapshot}=await import("./free-provider-discovery.js");
+    return reply(discoverySnapshot(env,auth),200,cors);
+  }
   if (url.pathname === "/api/v1/providers/supervision") {
     if (request.method !== "GET") return reply({error:"Méthode non autorisée."},405,cors);
     if (!auth.aiHubSession) return reply({error:"Session AI HUB requise pour la supervision."},403,cors);
     const {readProviderSupervision}=await import("./ai-provider-supervision.js");
-    const snapshot=await readProviderSupervision({db:env.DB,env,userId,getOwnCredential:getActiveProviderCredential});
+    const snapshot=await readProviderSupervision({db:env.DB,env,auth,userId,getOwnCredential:getActiveProviderCredential});
     return reply(snapshot,snapshot.available?200:503,cors);
   }
   if (!env.DB) return reply({ error: "Base fournisseurs indisponible." }, 503, cors);

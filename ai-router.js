@@ -35,6 +35,7 @@ export function chatPolicy({provider, model, hasImages = false, maxTokens}) {
     primaryTimeoutMs:maxTokens > 2048 ? 25000 : 15000,
     fallbackTimeoutMs:maxTokens > 2048 ? 25000 : 15000,
     fallbacks(error) {
+      if (provider === "cloudflare") return []; // explicit trial only; never auto-replay native binding
       if (hasImages) {
         // Images never go to Groq or a text-only OpenRouter model. Gemini
         // remains isolated if explicitly selected for an image request.

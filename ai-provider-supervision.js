@@ -1,3 +1,4 @@
+import { WORKERS_AI_MODEL,WORKERS_AI_POOL,WORKERS_AI_LABEL,workersAIEnabled } from "./free-provider-discovery.js";
 import { PROVIDER_CATALOG } from "./provider-catalog.js";
 import { credentialScope } from "./ai-provider-health.js";
 
@@ -19,10 +20,11 @@ function healthState(row,until,now) {
   return "unconfirmed_after_error";
 }
 
-export async function readProviderSupervision({db,env,userId,getOwnCredential,now=Date.now()}) {
+export async function readProviderSupervision({db,env,auth,userId,getOwnCredential,now=Date.now()}) {
   const day=dayUTC(now);
   if(!db) return {available:false,dayUtc:day,generatedAtMs:now,connections:[],quotaRemaining:null};
   const pools=new Map();
+  const catalog={...PROVIDER_CATALOG,cloudflare:{name:WORKERS_AI_LABEL,models:[WORKERS_AI_MODEL]}};
   async function add(provider,key,label){
     if(typeof key!=="string"||!key) return;
     const scope=await credentialScope(key);
@@ -33,6 +35,7 @@ export async function readProviderSupervision({db,env,userId,getOwnCredential,no
   await add("groq",env.GROQ_API_KEY,"Clé Worker Groq");
   await add("openrouter",env["Ai-Hub"],"Clé Worker chat");
   await add("openrouter",env.OPENROUTER_API_KEY,"Clé Worker ANGUS");
+  if(workersAIEnabled(env,auth)) await add("cloudflare",WORKERS_AI_POOL,"Binding Workers AI · compte partagé");
   // No application-grant credential resolver: it may select another user's key.
   let credentialLookupAvailable=true;
   await Promise.all(Object.keys(PROVIDER_CATALOG).map(async provider=>{
@@ -46,7 +49,7 @@ export async function readProviderSupervision({db,env,userId,getOwnCredential,no
       bounded(async()=> (await db.prepare("SELECT model_id,attempts,successes,rate_limits,stream_starts,usage_samples,reported_tokens FROM ai_provider_usage_daily WHERE provider_id=? AND quota_scope=? AND day_utc=?").bind(provider,scope,day).all()).results||[],null),
     ]);
     const global=health?.find(r=>r.model_id==="");
-    const models=PROVIDER_CATALOG[provider].models.map(model=>{
+    const models=catalog[provider].models.map(model=>{
       const row=health?.find(r=>r.model_id===model);
       const daily=usage?.find(r=>r.model_id===model);
       const until=Math.max(number(row?.cooldown_until_ms),number(global?.cooldown_until_ms));
@@ -58,7 +61,7 @@ export async function readProviderSupervision({db,env,userId,getOwnCredential,no
         consecutiveFailures:number(last?.consecutive_failures),
         usage:usage===null?null:{attempts:number(daily?.attempts),successes:number(daily?.successes),rateLimits:number(daily?.rate_limits),streamStarts:number(daily?.stream_starts),usageSamples:number(daily?.usage_samples),reportedTokens:number(daily?.reported_tokens)}};
     });
-    return {provider,name:PROVIDER_CATALOG[provider].name,labels,healthAvailable:health!==null,usageAvailable:usage!==null,models};
+    return {provider,name:catalog[provider].name,labels,healthAvailable:health!==null,usageAvailable:usage!==null,models};
   }));
   return {available:true,credentialLookupAvailable,dayUtc:day,generatedAtMs:now,quotaRemaining:null,connections};
 }

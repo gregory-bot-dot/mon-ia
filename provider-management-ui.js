@@ -3,7 +3,7 @@
   if(!sidebar||!main||document.getElementById("providerManager")) return;
   const panel=document.createElement("section"); panel.id="providerManager";
   panel.className="provider-manager"; panel.hidden=true;
-  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Connexions et modèles déjà enregistrés dans AI HUB</p></div></div><div id="providerStatus" class="provider-status"></div><section class="provider-supervision" aria-labelledby="providerSupervisionTitle"><div class="provider-supervision-head"><h3 id="providerSupervisionTitle">Supervision IA</h3><button type="button" id="refreshProviderSupervision">Actualiser</button></div><p class="provider-hint">Observations AI HUB et ANGUS, sans appel aux modèles. Les quotas restants chez les fournisseurs ne sont pas connus.</p><div id="providerSupervisionStatus" class="provider-status" role="status" aria-live="polite"></div><div id="providerSupervisionContent"></div></section><button type="button" id="toggleAddProvider" class="provider-add">＋ Ajouter un fournisseur</button><form id="providerCatalogForm" class="provider-form" hidden><h3>Nouveau fournisseur compatible OpenAI</h3><label>Nom du fournisseur<input name="name" maxlength="80" required placeholder="Ex. Mistral AI"></label><label>URL API complète<input name="endpoint" type="url" required placeholder="https://api.exemple.com/v1/chat/completions"></label><label>Identifiants des modèles (séparés par des virgules)<input name="models" maxlength="2000" required placeholder="model-large, model-small"></label><button type="submit">Ajouter le fournisseur</button><p class="provider-hint">Utilisez uniquement une API HTTPS publique compatible avec le format OpenAI Chat Completions. Les modèles seront enregistrés dans AI HUB.</p></form><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><label class="provider-free-confirm" hidden><input name="freeTierConfirmed" type="checkbox"> Je confirme que mon projet Google AI Studio est sur le niveau gratuit, sans compte de facturation Cloud actif.</label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée. Le niveau gratuit Gemini peut utiliser les contenus pour améliorer les produits Google : ne pas y envoyer de données sensibles.</p></form><div id="providerContent"></div>';
+  panel.innerHTML='<div class="provider-head"><div><h2>Fournisseurs IA</h2><p>Connexions et modèles déjà enregistrés dans AI HUB</p></div></div><div id="providerStatus" class="provider-status"></div><section class="provider-supervision" aria-labelledby="providerSupervisionTitle"><div class="provider-supervision-head"><h3 id="providerSupervisionTitle">Supervision IA</h3><button type="button" id="refreshProviderSupervision">Actualiser</button></div><p class="provider-hint">Observations AI HUB et ANGUS, sans appel aux modèles. Les quotas restants chez les fournisseurs ne sont pas connus.</p><div id="providerSupervisionStatus" class="provider-status" role="status" aria-live="polite"></div><div id="providerSupervisionContent"></div></section><section class="provider-supervision" aria-labelledby="providerDiscoveryTitle"><div class="provider-supervision-head"><h3 id="providerDiscoveryTitle">Catalogue gratuit vérifié</h3><button type="button" id="refreshProviderDiscovery">Actualiser</button></div><p class="provider-hint">Sélection revue manuellement. Aucun fournisseur du catalogue n’est activé automatiquement.</p><div id="providerDiscoveryStatus" class="provider-status" role="status" aria-live="polite"></div><div id="providerDiscoveryContent"></div></section><button type="button" id="toggleAddProvider" class="provider-add">＋ Ajouter un fournisseur</button><form id="providerCatalogForm" class="provider-form" hidden><h3>Nouveau fournisseur compatible OpenAI</h3><label>Nom du fournisseur<input name="name" maxlength="80" required placeholder="Ex. Mistral AI"></label><label>URL API complète<input name="endpoint" type="url" required placeholder="https://api.exemple.com/v1/chat/completions"></label><label>Identifiants des modèles (séparés par des virgules)<input name="models" maxlength="2000" required placeholder="model-large, model-small"></label><button type="submit">Ajouter le fournisseur</button><p class="provider-hint">Utilisez uniquement une API HTTPS publique compatible avec le format OpenAI Chat Completions. Les modèles seront enregistrés dans AI HUB.</p></form><form id="providerCredentialForm" class="provider-form"><h3>Ajouter une connexion</h3><label>Fournisseur<select name="providerId"><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="gemini">Google Gemini</option></select></label><label>Nom de la connexion<input name="displayName" maxlength="80" placeholder="Ex. Groq principal"></label><label>Clé API<input name="apiKey" type="password" autocomplete="off" required maxlength="4096" placeholder="Collez votre clé API"></label><label class="provider-free-confirm" hidden><input name="freeTierConfirmed" type="checkbox"> Je confirme que mon projet Google AI Studio est sur le niveau gratuit, sans compte de facturation Cloud actif.</label><button type="submit">Enregistrer la clé de façon chiffrée</button><p class="provider-hint">La clé est transmise directement au Worker, chiffrée avant stockage et jamais réaffichée. Le niveau gratuit Gemini peut utiliser les contenus pour améliorer les produits Google : ne pas y envoyer de données sensibles.</p></form><div id="providerContent"></div>';
   main.insertBefore(panel,document.getElementById("chat"));
   const form=panel.querySelector("#providerCredentialForm");
   const catalogForm=panel.querySelector("#providerCatalogForm");
@@ -70,10 +70,49 @@
     }
   }
   supervisionButton.addEventListener("click",loadSupervision);
+  const discoveryButton=panel.querySelector("#refreshProviderDiscovery");
+  const discoveryStatus=panel.querySelector("#providerDiscoveryStatus");
+  const discoveryContent=panel.querySelector("#providerDiscoveryContent");
+  const discoveryLabels={prepared:"Intégration préparée",excluded:"Écarté",evaluation_only:"Évaluation uniquement",unverified:"À vérifier"};
+  let discoveryGeneration=0;
+  function setWorkersAIOption(enabled) {
+    const option=document.getElementById("workersAIOption");
+    if(!option) return;
+    option.disabled=!enabled;
+    option.textContent=enabled?"Cloudflare Workers AI — expérimental":"Cloudflare Workers AI — activation requise";
+    // If disabled while selected, keep that selection; the server rejects it
+    // explicitly until the user chooses a different provider.
+  }
+  function officialLink(url) {
+    try {const link=new URL(url);return link.protocol==="https:"?'<a href="'+escapeText(link.href)+'" target="_blank" rel="noopener noreferrer">Source</a>':"";}catch{return "";}
+  }
+  async function loadDiscovery(){
+    const generation=++discoveryGeneration;
+    discoveryButton.disabled=true;
+    discoveryStatus.textContent="Lecture du catalogue…";
+    discoveryContent.innerHTML="";
+    const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),8000);
+    try {
+      const headers=await getAuthHeaders();
+      const response=await fetch(PROXY_URL+"/api/v1/providers/discovery",{headers:{Authorization:headers.Authorization},cache:"no-store",signal:controller.signal});
+      const data=await response.json();if(!response.ok) throw Error("Catalogue indisponible");
+      if(generation!==discoveryGeneration) return;
+      setWorkersAIOption(data.workersAIEnabled===true);
+      discoveryStatus.textContent="Revue du "+data.reviewedOn+" · "+(data.workersAIEnabled?"Cloudflare activé (chat texte uniquement).":"Cloudflare désactivé : forfait gratuit à confirmer.");
+      discoveryContent.innerHTML='<details><summary>Voir les offres examinées</summary>'+(data.providers||[]).map(row=>
+        '<article class="provider-supervision-card"><h4>'+escapeText(row.name)+'</h4><p><strong>'+escapeText(discoveryLabels[row.decision]||"À vérifier")+'</strong></p><p>'+escapeText(row.offer)+'</p><p>'+escapeText(row.condition)+'</p><p>'+officialLink(row.source)+'</p></article>'
+      ).join("")+'</details>';
+    }catch(error){
+      if(generation===discoveryGeneration){setWorkersAIOption(false);discoveryStatus.textContent="Catalogue indisponible. Réessayez plus tard.";}
+    }finally{clearTimeout(timeout);if(generation===discoveryGeneration) discoveryButton.disabled=false;}
+  }
+  discoveryButton.addEventListener("click",loadDiscovery);
+  window.refreshFreeProviderDiscovery=loadDiscovery;
   async function loadProviders(){
     const status=document.getElementById("providerStatus"), content=document.getElementById("providerContent");
     status.textContent="Chargement…"; content.innerHTML="";
     void loadSupervision();
+    void loadDiscovery();
     try{
       const headers=await getAuthHeaders();
       const response=await fetch(PROXY_URL+"/api/v1/providers",{headers:{Authorization:headers.Authorization}});

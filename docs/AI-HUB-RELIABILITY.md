@@ -1,6 +1,6 @@
-# AI HUB — Fiabilité V1 + V2 + V3
+# AI HUB — Fiabilité V1 + V2 + V3 + V4
 
-Branche de préparation : feature/ai-hub-reliability. Aucun nouveau fournisseur, aucun changement de secret, aucune nouvelle autorisation. Les points d'entrée et les formats de réponse historiques sont conservés.
+Branche de préparation : feature/ai-hub-reliability. Aucun nouveau fournisseur activé automatiquement, aucun changement de secret, aucune nouvelle autorisation ANGUS. Les points d'entrée et les formats de réponse historiques sont conservés.
 
 ## Comportement
 
@@ -42,3 +42,21 @@ Avant toute livraison en production : vérifier le schéma D1 réel et les migra
 - Avant production : sauvegarder D1, vérifier le schéma historique, appliquer 0005 puis 0006 avec autorisation, compiler les deux Workers, puis vérifier l'affichage sur Safari et les routes réelles. Aucun changement de secret, autorisation ANGUS, offre ou fournisseur.
 
 Validation locale V3 : 62 tests simulés, dont tests SQL SQLite de l'agrégation et des suspensions, isolation des clés, autorisation de lecture et fonctionnement quand 0006 n'est pas appliquée. Pas de test des quotas fournisseur réels ni de déploiement.
+
+## V4 — Découverte de fournisseurs et préparation Workers AI
+
+Revue du 29 décembre 2026 à partir d'[Awesome Free LLM APIs](https://github.com/open-free-llm-api/awesome-freellm-apis), catalogue communautaire traité comme une piste et non une autorisation de génération.
+
+- [Tarification Workers AI](https://developers.cloudflare.com/workers-ai/platform/pricing/) : 10 000 neurones gratuits par jour, réinitialisation à 00:00 UTC ; au-delà, le plan Workers Free bloque, mais Workers Paid peut facturer. Des modèles sont exclusivement payants. Le modèle texte [Llama 3.3 70B FP8 Fast](https://developers.cloudflare.com/workers-ai/models/llama-3.3-70b-instruct-fp8-fast/) figure au catalogue officiel et est absent de la liste des modèles exigeant le plan payant consultée à cette date. Aucun appel réel ni contrôle du compte Cloudflare n'a été effectué.
+- [Cerebras](https://inference-docs.cerebras.ai/console/account-billing) : crédit d'essai de 5 USD expirant après 30 jours avec moyen de paiement vérifié ; pas de fournisseur durablement gratuit confirmé.
+- [Cohere](https://docs.cohere.com/docs/rate-limits) : clés d'essai gratuites limitées à 1 000 appels mensuels ; production payante, donc évaluation uniquement.
+- [GitHub Models](https://docs.github.com/en/github-models) : service retiré le 30 juillet 2026. NVIDIA NIM, Mistral et OVHcloud restent à vérifier.
+- `GET /api/v1/providers/discovery` affiche cette sélection avec sources officielles et décisions dans le gestionnaire. Session Firebase AI HUB requise ; lecture seule, sans base ni requête fournisseur ; le catalogue est un instantané révisé manuellement, jamais un import automatique d'URL ou de modèle.
+
+### Workers AI : activation conditionnelle, volontairement désactivée
+
+Le binding AI existe déjà dans wrangler.toml. Le nouvel adaptateur texte est limité au modèle unique `@cf/meta/llama-3.3-70b-instruct-fp8-fast`, aux sessions Firebase AI HUB et au choix manuel du fournisseur dans le chat. Le routeur commun gère la santé et les compteurs ; le quota de compte explicite (3036) est suspendu jusqu'au prochain jour UTC. Pas de secours automatique après une demande Workers AI ; pas d'ANGUS, d'image ou d'outil. Requête texte limitée à 24 000 caractères sérialisés, sortie demandée à 1 024 tokens au maximum. Le résultat natif est ramené au format SSE historique une fois complet, sans streaming incrémental. En cas de timeout la liaison native peut continuer côté fournisseur ; le code ne lance pas une nouvelle génération.
+
+**Ne pas activer sans vérifier le compte en direct.** Avant activation, vérifier dans Cloudflare que le compte est bien Workers Free, qu'aucune facturation AI Gateway ou crédit payant ne finance le binding, puis après autorisation de production définir la variable de Worker `AI_HUB_WORKERS_AI_FREE_CONFIRMED` à la chaîne `true`. Sans cette variable ou avec une autre valeur, le serveur interdit l'exécution même si le binding existe, et l'option du chat est désactivée. Cette variable est une attestation opérateur, pas une vérification automatique du forfait ; la retirer avant tout changement de plan. Le code V4 ne modifie ni cette variable ni les usages historiques de Workers AI (par exemple transcription).
+
+Validation simulée V4 : 71 tests. Aucune clé ajoutée, aucune activation, aucune migration, aucune fusion ni livraison en production. Les offres et les modèles peuvent évoluer ; une nouvelle revue officielle est indispensable avant activation.

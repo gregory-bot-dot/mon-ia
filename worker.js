@@ -7,6 +7,8 @@ import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS } from "./provider
 import { handleMissionGateway } from "./mission-gateway.js";
 import { chatPolicy, routeAI } from "./ai-router.js";
 import { completeProvider } from "./ai-provider-adapters.js";
+import { WORKERS_AI_POOL, workersAIEnabled } from "./free-provider-discovery.js";
+import { completeWorkersAI } from "./workers-ai-provider.js";
 import { chatOutputBudget, recentHistory } from "./ai-token-budget.js";
 
 const FIREBASE_LOOKUP =
@@ -2239,7 +2241,9 @@ body.systemPrompt =
     async function keyFor(name) {
       if (!keyCache.has(name)) {
         let key = null;
-        if (name === "gemini") {
+        if (name === "cloudflare") {
+          if (workersAIEnabled(env,auth)) key = WORKERS_AI_POOL;
+        } else if (name === "gemini") {
           if (auth.user?.localId) {
             try {
               const { getActiveProviderCredential } = await import("./provider-management.js");
@@ -2256,6 +2260,9 @@ body.systemPrompt =
 
     // Keep the explicit connection configuration error (no surprise use of a
     // different provider if the selected key has never been configured).
+    if (providerName === "cloudflare" && !workersAIEnabled(env,auth)) {
+      return json({error:"Cloudflare Workers AI désactivé : confirmation du forfait gratuit requise.",code:"WORKERS_AI_NOT_ENABLED"},403,cors);
+    }
     if (!await keyFor(providerName)) {
       return json({ error: "Clé API " + provider.label + " absente ou non testée dans AI HUB." }, 503, cors);
     }
@@ -2263,10 +2270,13 @@ body.systemPrompt =
     const maxTokens = chatOutputBudget(mode, messages);
     const credentials = {groq:await keyFor("groq"),openrouter:await keyFor("openrouter")};
     if (providerName === "gemini") credentials.gemini = await keyFor("gemini");
+    if (providerName === "cloudflare") credentials.cloudflare = await keyFor("cloudflare");
     const routed = await routeAI({
       policy:chatPolicy({provider:providerName,model:selectedModel,hasImages,maxTokens}),
       credentials,db:env.DB,
-      execute:candidate => completeProvider({...candidate,profile:"chat",messages,stream,maxTokens}),
+      execute:candidate => candidate.provider === "cloudflare"
+        ? completeWorkersAI({...candidate,env,auth,profile:"chat",messages,stream,maxTokens})
+        : completeProvider({...candidate,profile:"chat",messages,stream,maxTokens}),
     });
     for (const attempt of routed.attempts) {
       if (!attempt.success) console.warn("[AI HUB] chat provider failure",attempt);

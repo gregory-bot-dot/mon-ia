@@ -57,7 +57,7 @@ function geminiContents(messages) {
 
 // Both chat and ANGUS use this adapter and the same response validation.
 export async function completeProvider({profile,provider,model,key,messages,stream=false,timeoutMs,maxTokens,validateContent}) {
-  if (!modelAllowed(profile,provider,model)) throw providerFailure(402,"MODEL_NOT_ALLOWED");
+  if (!Object.hasOwn(PROVIDER_CATALOG,provider) || !modelAllowed(profile,provider,model)) throw providerFailure(402,"MODEL_NOT_ALLOWED");
   if (typeof key !== "string" || !key) throw providerFailure(503,"CREDENTIAL_UNAVAILABLE");
   if (messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url")) &&
       !supportsImages(profile,provider,model)) throw providerFailure(400,"MODEL_INCOMPATIBLE");
