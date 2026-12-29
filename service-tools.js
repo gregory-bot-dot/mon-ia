@@ -89,8 +89,8 @@ export async function handleOwnerTools(request,env,auth,cors){
   const owner=auth.user.localId;
   try{
     if(path==="/api/v1/services/tools/extract"){
-      const owned=await env.DB?.prepare("SELECT id FROM ai_external_services WHERE owner_user_id=? AND source='builtin' AND external_id='tavily' AND review_status='verified'").bind(owner).first();
-      if(!owned)fail(403,"SERVICE_NOT_REGISTERED","Enregistre et valide d’abord Tavily dans AI HUB.");
+      // Direct owner use is explicitly keyless. A registered credential is not
+      // needed; ANGUS still requires an enabled verified service grant.
       return toolReply(await extractPublicPages(await readToolBody(request,16384)),200,cors);
     }
     if(path==="/api/v1/services/tools/document")return toolReply(await convertDocument(env,await readToolBody(request)),200,cors);

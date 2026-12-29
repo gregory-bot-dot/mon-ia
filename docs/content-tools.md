@@ -2,7 +2,7 @@
 
 ## AI HUB
 Dans Services API > Outils :
-- Extraction d'une page HTTPS publique via Tavily Extract (mode keyless, profondeur basic, 1–5 URLs par API). Aucun appel automatique supplémentaire ni recours à une clé payante. Limites keyless distinctes de la connexion Tavily Search ; lorsque le service refuse ou limite l'appel, l'erreur est retournée. Le registre Tavily vérifié doit déjà exister.
+- Extraction d'une page HTTPS publique via Tavily Extract (mode keyless, profondeur basic, 1–5 URLs par API). Aucun appel automatique supplémentaire ni recours à une clé payante. Limites keyless distinctes de la connexion Tavily Search ; lorsque le service refuse ou limite l'appel, l'erreur est retournée. La session AI HUB authentifiée suffit pour l’accès direct sans clé ; seule l’exécution par ANGUS nécessite un service vérifié et autorisé.
 - Lecture de fichiers PDF, DOCX, TXT, MD, 2 Mio maximum, texte UTF-8 pour TXT/MD. Les PDF et DOCX sont convertis via la liaison Workers AI native ; pas d'OCR des PDF scannés, pas de conservation dans AI HUB. L'utilisation nécessite le drapeau existant AI_HUB_WORKERS_AI_FREE_CONFIRMED=true ; conserver Workers Free sans facturation supplémentaire. Les résultats peuvent être limités (indicateur truncated).
 - Le bouton d'ajout du service document crée une entrée vérifiée sans aucun accès ANGUS automatique. Autoriser ANGUS séparément dans Services externes.
 

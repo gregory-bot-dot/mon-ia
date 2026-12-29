@@ -29,16 +29,17 @@ test("Document free-plan gate, type checks, and text/PDF conversion",async()=>{
   assert.equal(calls,0);assert.equal((await convertDocument(env,file)).content,"Texte PDF");assert.equal(calls,1);
   assert.equal((await convertDocument(env,{name:"x.txt",base64:Buffer.from("Étoile").toString("base64")})).content,"Étoile");assert.equal(calls,1);
 });
-test("Owner and ANGUS grants required before any external tool execution",async t=>{
+test("Authenticated owner can use keyless Extract without registry; ANGUS grants remain required",async t=>{
   let calls=0;t.mock.method(globalThis,"fetch",async()=>{calls++;return Response.json({results:[]})});
   const body={urls:["https://nasa.gov/"],service_id:"t",action:"extract"};
   const user={aiHubSession:true,user:{localId:"u"}};
   assert.equal((await handleOwnerTools(req("/api/v1/services/tools/extract",body),{DB:db(null)},{user:user.user},{})).status,403);
-  assert.equal((await handleOwnerTools(req("/api/v1/services/tools/extract",body),{DB:db(null)},user,{})).status,403);
   assert.equal((await handleApplicationServiceAccess(req("/api/v1/apps/angus/services/execute",body),{DB:db(null)},{})).status,403);
   assert.equal(calls,0);
-  assert.equal((await handleApplicationServiceAccess(req("/api/v1/apps/angus/services/execute",body),{DB:db({source:"builtin",external_id:"tavily"})},{})).status,200);
+  assert.equal((await handleOwnerTools(req("/api/v1/services/tools/extract",body),{},user,{})).status,200);
   assert.equal(calls,1);
+  assert.equal((await handleApplicationServiceAccess(req("/api/v1/apps/angus/services/execute",body),{DB:db({source:"builtin",external_id:"tavily"})},{})).status,200);
+  assert.equal(calls,2);
   assert.equal((await handleApplicationServiceAccess(req("/api/v1/apps/angus/services/execute",{service_id:"d",action:"convert",name:"x.txt",base64:btoa("test")}),{...active,DB:db({source:"builtin",external_id:"cloudflare-document"})},{})).status,200);
 });
 test("Bound actual body and reject unknown action",async()=>{
