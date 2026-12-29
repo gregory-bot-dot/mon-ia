@@ -155,7 +155,7 @@
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status==="active"?"Actif":p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status==="active"?"Actif":p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter","gemini"].includes(k.provider_id)||(!k.angus_granted&&(k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")))?'':(k.provider_id==="gemini"?'<label class="provider-free-confirm"'+(k.angus_granted?' hidden':'')+'><input type="checkbox" class="provider-angus-free"> Je confirme que le projet Google est gratuit, sans facturation Cloud active. Les contenus envoyés peuvent servir à améliorer les produits Google.</label>':'')+'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
@@ -196,8 +196,14 @@
       content.querySelectorAll(".provider-angus-grant").forEach(button=>button.addEventListener("click",async(event)=>{
         event.preventDefault(); event.stopPropagation();
         const credentialId=button.dataset.credentialId, providerId=button.dataset.providerId, runtime=button.dataset.runtime==="1", granted=button.dataset.granted==="1";
-        button.disabled=true; button.textContent="Mise à jour…";
         const feedback=button.parentElement.querySelector(".provider-grant-feedback");
+        const confirmFree=button.parentElement.querySelector(".provider-angus-free");
+        const needsConfirm=providerId==="gemini"&&!granted;
+        if(needsConfirm&&!confirmFree?.checked){
+          if(feedback) feedback.textContent="Confirme le niveau gratuit Google avant d’autoriser ANGUS.";
+          return;
+        }
+        button.disabled=true; button.textContent="Mise à jour…";
         if(feedback) feedback.textContent="Contact du Worker AI HUB…";
         try{
           const headers=await getAuthHeaders();
@@ -206,7 +212,8 @@
             : PROXY_URL+"/api/v1/providers/credentials/"+encodeURIComponent(credentialId)+"/apps/angus";
           const response=await fetch(grantUrl,{
             method:granted?"DELETE":"POST",
-            headers:{Authorization:headers.Authorization}
+            headers:{Authorization:headers.Authorization,...(needsConfirm?{"Content-Type":"application/json"}:{})},
+            ...(needsConfirm?{body:JSON.stringify({freeTierConfirmed:true})}:{})
           });
           const result=await response.json();
           if(!response.ok) throw new Error(result.error||"Modification impossible.");
@@ -219,6 +226,7 @@
           const isGranted=!!(saved&&saved.angus_granted);
           if(isGranted===granted) throw new Error("Le Worker a répondu, mais la liste ne confirme pas le nouvel état de l’autorisation.");
           button.dataset.granted=isGranted?"1":"0";
+          if(confirmFree){confirmFree.checked=false;confirmFree.closest("label").hidden=isGranted;}
           button.textContent=isGranted?"Retirer l’accès ANGUS":"Autoriser ANGUS";
           const message=isGranted?"Accès ANGUS autorisé et vérifié.":"Accès ANGUS retiré et vérifié.";
           status.textContent=message;

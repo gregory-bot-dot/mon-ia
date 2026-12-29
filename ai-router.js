@@ -62,7 +62,7 @@ export function chatPolicy({provider, model, hasImages = false, maxTokens}) {
   };
 }
 
-export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false}) {
+export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false, hasGemini = false}) {
   return {
     profile:"angus", primary, hasImages, budgetMs:58000, maxAttempts:4,
     primaryTimeoutMs:complex ? 28000 : 18000,
@@ -71,13 +71,16 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
       if (hasImages) return [];
       const groqQuota = primary.provider === "groq" && Number(error?.status) === 429;
       const generic = primary.provider === "groq" && hasOpenRouter ? [candidate("openrouter", ANGUS_PROVIDERS.openrouter.model)] : [];
+      const gemini = hasGemini && primary.provider !== "gemini" ? [candidate("gemini", ANGUS_PROVIDERS.gemini.model)] : [];
       const secondary = groqQuota ? [candidate("groq", ANGUS_PROVIDERS.groq.quotaFallbackModel)] : [];
       const specialist = hasOpenRouter ? ANGUS_PROVIDERS.openrouter.fallbackModels.map(model => candidate("openrouter", model)) : [];
       return error?.dailyQuota
-        ? [...generic, ...secondary, ...specialist]
-        : [...generic, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
+        ? [...generic, ...gemini, ...secondary, ...specialist]
+        : [...generic, ...gemini, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
     },
     reserveMs(current, pending) {
+      // Reserve actual execution time for the independent Gemini connection.
+      if (pending.some(item => item.provider === "gemini")) return 17000;
       // Preserve time for Groq 20b when quota on 120b made it a candidate.
       return current.provider === "openrouter" && pending.some(item => item.provider === "groq" && item.model === ANGUS_PROVIDERS.groq.quotaFallbackModel) ? 12000 : 0;
     },

@@ -185,9 +185,10 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     });
   }
 
-  const [groqKey, openrouterKey] = await Promise.all([
+  const [groqKey, openrouterKey, geminiKey] = await Promise.all([
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),
+    activeKey(env, userId, "gemini"),
   ]);
   const messages = buildMessages(input);
   const imageMode = messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url"));
@@ -198,21 +199,21 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   }
   const primaryId = imageMode
     ? (openrouterKey ? "openrouter" : null)
-    : (groqKey ? "groq" : openrouterKey ? "openrouter" : null);
+    : (groqKey ? "groq" : openrouterKey ? "openrouter" : geminiKey ? "gemini" : null);
   if (!primaryId) {
     return new Response(JSON.stringify({ error: "Aucun fournisseur IA actif et testé n'est disponible dans AI HUB pour cet utilisateur.", code: "AI_PROVIDER_NOT_CONFIGURED" }), {
       status: 503,
       headers: { "Content-Type": "application/json; charset=utf-8", ...cors },
     });
   }
-  const fallbackId = !imageMode && primaryId === "groq" && openrouterKey ? "openrouter" : null;
+  const fallbackId = imageMode ? null : primaryId === "groq" && openrouterKey ? "openrouter" : primaryId !== "gemini" && geminiKey ? "gemini" : null;
   const primary = {provider:primaryId,model:imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model};
   const complex = input.mode === "mission_plan" || input.mode === "image_analysis" || input.message.length > 2000 ||
     /VÉRIFICATEUR INDÉPENDANT ANGUS|RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(input.message);
   const maxTokens = angusOutputBudget(input.mode,messages.at(-1)?.content);
   const routed = await routeAI({
-    policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey}),
-    credentials:{groq:groqKey,openrouter:openrouterKey},db:env.DB,
+    policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey,hasGemini:!!geminiKey}),
+    credentials:{groq:groqKey,openrouter:openrouterKey,gemini:geminiKey},db:env.DB,
     execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens,
       validateContent:input.mode === "mission_plan" ? content=>validateMissionPlan(content,input.skills) : undefined}),
   });
