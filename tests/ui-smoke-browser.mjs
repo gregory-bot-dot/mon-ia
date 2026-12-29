@@ -11,7 +11,7 @@ try {
   const mock=`<script>
   const mockAuth={currentUser:{getIdToken:async()=>"fixture"},onAuthStateChanged(){}};
   window.firebase={apps:[{}],initializeApp(){},auth(){return mockAuth}};
-  let cloudflareGranted=false;
+  let cloudflareGranted=true;
   window.fetch=async (url,options={})=>{
     const path=new URL(url).pathname;
     if(path.endsWith("/runtime/cloudflare/apps/angus")){
@@ -49,17 +49,22 @@ try {
     check(visible(document.querySelector("#registryServices")),"services hidden");
     document.querySelector('#externalServicesPanel > .registry-tabs button:first-child').click();
     window.showProviderPage("catalog");
-    check(visible(document.querySelector(".workers-angus-grant")),"Cloudflare grant button hidden");
+    check(!document.querySelector("#providerDiscoveryContent .workers-angus-grant"),"grant controls in discovery catalogue");
+    window.showProviderPage("connections");
+    check(visible(document.querySelector("#providerContent .workers-angus-grant")),"Cloudflare connection card missing");
+    check(document.querySelector("#providerStatus").textContent.startsWith("3 fournisseur(s)"),"native provider not counted");
+    check(document.querySelector(".workers-angus-grant").textContent.includes("Retirer"),"existing grant not preserved");
+    document.querySelector(".workers-angus-grant").click();
+    await new Promise(r=>setTimeout(r,150));
+    check(!cloudflareGranted&&document.querySelector(".workers-angus-grant").textContent==="Autoriser ANGUS","Cloudflare revocation failed");
     document.querySelector(".workers-angus-grant").click();
     check(!cloudflareGranted,"grant without confirmation");
     document.querySelector(".workers-angus-free").checked=true;
     document.querySelector(".workers-angus-grant").click();
     await new Promise(r=>setTimeout(r,150));
     check(cloudflareGranted&&document.querySelector(".workers-angus-grant").textContent.includes("Retirer"),"Cloudflare grant failed");
-    document.querySelector(".workers-angus-grant").click();
-    await new Promise(r=>setTimeout(r,150));
-    check(!cloudflareGranted&&document.querySelector(".workers-angus-grant").textContent==="Autoriser ANGUS","Cloudflare revocation failed");
-    window.showProviderPage("connections");
+    check(document.querySelectorAll("#workersAIConnection").length===1,"duplicate Cloudflare connection");
+    check(document.documentElement.scrollWidth<=innerWidth,"connection card horizontal overflow");
     check(!visible(document.querySelector("#providerCredentialForm")),"connection form open");
     document.querySelector(".registry-actions button").click();
     check(visible(document.querySelector("#providerCredentialForm")),"connection form hidden after open");
