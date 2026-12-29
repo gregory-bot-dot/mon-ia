@@ -59,6 +59,7 @@ function buildMessages(input) {
     sections.push([
       "CONTRAT OBLIGATOIRE — PLAN DE MISSION ANGUS",
       "Réponds uniquement par un objet JSON valide, sans Markdown, sans bloc de code et sans texte avant ou après.",
+      "Cette étape est une planification pure : tu ne disposes d’aucun outil appelable et tu ne dois jamais tenter d’en appeler un.",
       "L'objet doit contenir exactement ces quatre clés : title (chaîne), objective (chaîne), clarificationQuestions (tableau de chaînes), steps (tableau).",
       "Chaque étape doit contenir exactement : title (chaîne), description (chaîne), skillIds (tableau de chaînes), dependsOn (tableau d'entiers).",
       "Les seuls identifiants de compétence autorisés sont ceux de cette liste exacte : " + JSON.stringify(allowedSkillIds) + ". N'invente aucun identifiant. Utilise [] si aucune compétence n'est nécessaire.",
@@ -67,7 +68,7 @@ function buildMessages(input) {
       "N'ajoute aucune autre clé. Respecte strictement les types et le format JSON."
     ].join("\n"));
   }
-  if (Array.isArray(input.tools)) {
+  if (input.mode !== "mission_plan" && Array.isArray(input.tools)) {
     for (const tool of input.tools.slice(0, 20)) {
       if (!tool || typeof tool !== "object") continue;
       sections.push("OUTIL DISPONIBLE — " + String(tool.name || tool.id || "Outil") + "\n" + String(tool.description || "").slice(0, 2000));
