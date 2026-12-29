@@ -353,3 +353,26 @@ test("ANGUS rejects entirely invalid supplied images rather than fabricating a t
   assert.equal((await response.json()).code,"INVALID_IMAGES");
   assert.equal(mock.mock.callCount(),0);
 });
+
+test("failed ANGUS provider chain reports bounded advisory retry delay and skips cooled models", async t => {
+  const {db}=database(t);
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const model=JSON.parse(options.body).model; calls.push(model);
+    return Response.json({error:{code:"rate_limit",message:"quota"}},{status:429,headers:{"Retry-After":"120"}});
+  });
+  const first=await worker.fetch(angusRequest(),envFor(db));
+  assert.equal(first.status,502);
+  const firstData=await first.json();
+  assert.equal(firstData.retryAfterMs,120000);
+  assert.equal(first.headers.get("Retry-After"),"120");
+  const count=calls.length;
+  assert.ok(count>0&&count<=4);
+  const second=await worker.fetch(angusRequest(),envFor(db));
+  const secondData=await second.json();
+  assert.equal(second.status,502);
+  assert.ok(secondData.retryAfterMs>0&&secondData.retryAfterMs<=120000);
+  assert.equal(secondData.primaryDiagnostic.code,"COOLDOWN");
+  // A candidate not previously attempted may be tried; cooled primary is never retried.
+  assert.equal(calls.filter(model=>model==="openai/gpt-oss-120b").length,1);
+});

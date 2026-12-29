@@ -5,7 +5,7 @@ import { getActiveApplicationProviderCredential } from "./provider-management.js
 
 import { ANGUS_PROVIDERS as PROVIDERS } from "./provider-catalog.js";
 import { providerFailure } from "./ai-provider-health.js";
-import { eligibleForFallback, diagnosticFor } from "./ai-provider-errors.js";
+import { eligibleForFallback, diagnosticFor, chainRetryDelayMs } from "./ai-provider-errors.js";
 import { angusPolicy, routeAI } from "./ai-router.js";
 import { completeProvider } from "./ai-provider-adapters.js";
 import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
@@ -219,19 +219,21 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   const primaryDiagnostic = routed.attempts[0] || diagnosticFor(primary,routed.primaryError);
   const fallbackAttempts = routed.attempts.slice(1);
   if (!routed.ok) {
+    const retryAfterMs = chainRetryDelayMs(routed.attempts);
+    const retryHeaders = retryAfterMs === undefined ? {} : {"Retry-After":String(Math.ceil(retryAfterMs/1000))};
     if (!routed.fallbackAvailable || !eligibleForFallback(routed.primaryError)) {
       const status = primaryDiagnostic.status || 502;
       console.error("[AI_HUB_ANGUS_AI] primary provider failed",primaryDiagnostic);
-      return new Response(JSON.stringify({error:"Le fournisseur IA principal a échoué.",code:"AI_PROVIDER_FAILED",provider:primaryId,diagnostic:primaryDiagnostic,retryable:eligibleForFallback(routed.primaryError)}),{
+      return new Response(JSON.stringify({error:"Le fournisseur IA principal a échoué.",code:"AI_PROVIDER_FAILED",provider:primaryId,diagnostic:primaryDiagnostic,retryable:eligibleForFallback(routed.primaryError),retryAfterMs}),{
         status:status >= 400 && status <= 599 ? status : 502,
-        headers:{"Content-Type":"application/json; charset=utf-8",...cors},
+        headers:{"Content-Type":"application/json; charset=utf-8",...retryHeaders,...cors},
       });
     }
     const fallbackDiagnostic = {provider:fallbackId || primaryId,attempts:fallbackAttempts};
     const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "erreur non classée")).join(" ; ");
     console.error("[AI_HUB_ANGUS_AI] provider chain failed",{primary:primaryDiagnostic,fallback:fallbackDiagnostic});
-    return new Response(JSON.stringify({error:"Échec IA — " + (summary || "aucun secours disponible") + ".",code:"AI_PROVIDER_FALLBACK_FAILED",provider:primaryId,fallback:fallbackId,primaryDiagnostic,fallbackDiagnostic}),{
-      status:502,headers:{"Content-Type":"application/json; charset=utf-8",...cors},
+    return new Response(JSON.stringify({error:"Échec IA — " + (summary || "aucun secours disponible") + ".",code:"AI_PROVIDER_FALLBACK_FAILED",provider:primaryId,fallback:fallbackId,primaryDiagnostic,fallbackDiagnostic,retryAfterMs}),{
+      status:502,headers:{"Content-Type":"application/json; charset=utf-8",...retryHeaders,...cors},
     });
   }
   const {content} = routed.value;

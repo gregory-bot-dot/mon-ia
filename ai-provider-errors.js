@@ -1,4 +1,4 @@
-import { providerFailure } from "./ai-provider-health.js";
+import { providerFailure, retryDelayMs } from "./ai-provider-health.js";
 
 const KNOWN_CODES = new Set(["tool_use_failed", "rate_limit", "rate_limit_exceeded", "quota", "insufficient_quota", "model_not_found"]);
 
@@ -35,7 +35,7 @@ export function diagnosticFor(candidate, error, success = false) {
     message:typeof error?.providerMessage === "string" ? error.providerMessage : code,
     success:false,
     ...(error?.skipped ? {skipped:true} : {}),
-    ...(Number.isFinite(error?.retryAfterMs) ? {retryAfterMs:error.retryAfterMs} : {}),
+    ...(Number.isFinite(error?.retryAfterMs) ? {retryAfterMs:error.retryAfterMs} : status === 429 ? {retryAfterMs:retryDelayMs(status,error?.retryAfter)} : {}),
   };
 }
 
@@ -50,4 +50,14 @@ export function statusFromErrorPayload(payload) {
   if (/permission.denied|forbidden/i.test(String(code))) return 403;
   if (/invalid.argument|tool_use_failed/i.test(String(code))) return 400;
   return 502;
+}
+
+// A retry hint is advisory, never a promise of availability. When timeouts or
+// unavailable models coexist with quota limits, do not postpone other potential
+// recovery paths for an entire daily quota window.
+export function chainRetryDelayMs(attempts) {
+  const hints = attempts.filter(item => item.status === 429 && Number.isFinite(item.retryAfterMs) && item.retryAfterMs > 0).map(item => item.retryAfterMs);
+  if (!hints.length) return undefined;
+  const mixed = attempts.some(item => item.status !== 429 && item.status !== 404);
+  return Math.max(1000,Math.ceil(Math.min(...hints,mixed ? 60000 : 3600000)));
 }
