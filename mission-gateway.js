@@ -65,12 +65,14 @@ export async function handleMissionGateway(request, cors) {
     }
     headers["Content-Type"] = "application/json";
   }
+  let phase = "fetch";
   try {
     const upstream = await fetch(ANGUS_MISSIONS_URL + suffix, {
       method: request.method, headers, ...(plan ? { body } : {}), redirect: "error",
     });
     // Les erreurs métier et autorisations ANGUS sont conservées sans retry.
     console.info("[AI_HUB_MISSION_GATEWAY] upstream response", { operation: plan ? "plan" : advance ? "advance" : "read", status: upstream.status });
+    phase = "response";
     return new Response(upstream.body, {
       status: upstream.status,
       headers: {
@@ -80,7 +82,17 @@ export async function handleMissionGateway(request, cors) {
       },
     });
   } catch (error) {
-    console.warn("[AI_HUB_MISSION_GATEWAY] upstream failure", { operation: plan ? "plan" : advance ? "advance" : "read", errorType: error instanceof Error ? error.name : "unknown" });
+    // Détails d'exécution uniquement pour la sonde volontairement invalide, sans corps ni jeton réel.
+    const diagnosticProbe = request.method === "GET" && suffix === "/test-gateway" &&
+      authorization === "Bearer invalid-smoke-test-token";
+    const diagnostic = diagnosticProbe && error instanceof Error
+      ? String(error.message).replaceAll(authorization, "[redacted]").replaceAll("invalid-smoke-test-token", "[redacted]").slice(0, 300)
+      : undefined;
+    console.warn("[AI_HUB_MISSION_GATEWAY] upstream failure", {
+      operation: plan ? "plan" : advance ? "advance" : "read",
+      phase, errorType: error instanceof Error ? error.name : "unknown",
+      ...(diagnostic !== undefined ? { diagnostic } : {}),
+    });
     return reply("ANGUS est momentanément inaccessible via AI HUB.", 502, cors, "ANGUS_UNAVAILABLE");
   }
 }
