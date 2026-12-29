@@ -4,12 +4,13 @@
 import { getActiveApplicationProviderCredential } from "./provider-management.js";
 
 import { ANGUS_PROVIDERS as PROVIDERS } from "./provider-catalog.js";
+import { getProviderCooldown, recordProviderOutcome } from "./ai-provider-health.js";
 
 function eligibleForFallback(error) {
   if (error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError") return true;
   const status = Number(error?.status);
   if (status === 400 && error?.providerCode === "tool_use_failed") return true;
-  return status === 408 || status === 429 || status >= 500;
+  return status === 404 || status === 408 || status === 429 || status >= 500 || error?.message === "AI_PROVIDER_EMPTY_RESPONSE";
 }
 
 async function activeKey(env, userId, providerId) {
@@ -136,6 +137,7 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
     }
     const error = new Error("AI_PROVIDER_HTTP_" + response.status);
     error.status = response.status;
+    error.retryAfter = response.headers.get("Retry-After");
     error.providerCode = providerCode;
     error.providerMessage = providerMessage;
     throw error;
@@ -224,6 +226,30 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),
   ]);
+  // Hash credentials to isolate quota pools without storing API keys.
+  const scopes = {};
+  for (const [id, key] of Object.entries({groq: groqKey, openrouter: openrouterKey})) {
+    if (key) scopes[id] = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))), b => b.toString(16).padStart(2, "0")).join("");
+  }
+  async function guardedCall(id, key, messages, mode, timeout, override = null) {
+    const model = mode === "image_analysis" && PROVIDERS[id].visionModel ? PROVIDERS[id].visionModel : override || PROVIDERS[id].model;
+    const scope = scopes[id];
+    let remaining = 0;
+    try { remaining = await getProviderCooldown(env.DB, id, scope, model); } catch { console.warn("[AI HUB] health read unavailable"); }
+    if (remaining > 0) {
+      const error = new Error("AI_PROVIDER_COOLDOWN");
+      error.status = 429; error.providerCode = "COOLDOWN"; throw error;
+    }
+    const start = Date.now();
+    try {
+      const result = await callProvider(id, key, messages, mode, timeout, override);
+      try { await recordProviderOutcome(env.DB, {providerId:id, quotaScope:scope, modelId:model, status:200, success:true, latencyMs:Date.now()-start}); } catch { console.warn("[AI HUB] health write unavailable"); }
+      return result;
+    } catch (error) {
+      try { await recordProviderOutcome(env.DB, {providerId:id, quotaScope:scope, modelId:model, status:error.status, retryAfter:error.retryAfter, errorCode:error.providerCode || error.name, latencyMs:Date.now()-start}); } catch { console.warn("[AI HUB] health write unavailable"); }
+      throw error;
+    }
+  }
   const imageMode = input.mode === "image_analysis" && Array.isArray(input.images) && input.images.length > 0;
   const primaryId = imageMode
     ? (openrouterKey ? "openrouter" : null)
@@ -242,7 +268,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   let content;
   const deadline = Date.now() + 58000;
   try {
-    content = await callProvider(primaryId, keys[primaryId], messages, input.mode, 35000);
+    content = await guardedCall(primaryId, keys[primaryId], messages, input.mode, 35000);
     usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
       ? PROVIDERS[primaryId].visionModel
       : PROVIDERS[primaryId].model;
@@ -275,7 +301,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
       if (timeout < 1000) continue;
       if (candidate.provider === "groq") smallGroqAttempted = true;
       try {
-        content = await callProvider(candidate.provider, keys[candidate.provider], messages, input.mode, timeout, candidate.model);
+        content = await guardedCall(candidate.provider, keys[candidate.provider], messages, input.mode, timeout, candidate.model);
         usedProvider = candidate.provider;
         usedModel = candidate.model;
         fallbackAttempts.push({ ...candidate, status: 200, success: true });
