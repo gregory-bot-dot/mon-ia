@@ -24,6 +24,8 @@ panel.innerHTML=`
 <form class="content-extract-form manual-service-form">
 <label>Page web publique<input type="url" name="url" required placeholder="https://…"></label>
 <p class="service-form-hint">Tavily Extract · accès gratuit sans clé, limité. Ne colle pas de lien privé.</p>
+<label>Mode<select name="mode"><option value="keyless">Sans clé (gratuit, limité)</option><option value="registered-free">Ma connexion Tavily gratuite</option></select></label>
+<label class="extract-free-confirm" hidden><input type="checkbox" name="free_confirmed"> Je confirme que mon compte Tavily est gratuit et que les dépassements payants sont désactivés.</label>
 <button type="submit">Extraire le contenu</button>
 <p class="content-tool-status" role="status" aria-live="polite"></p>
 <pre class="content-tool-result" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:24rem;overflow:auto"></pre>
@@ -91,8 +93,14 @@ function connectContentTool(form,run){
     catch(error){status.textContent=error.message;}finally{button.disabled=false;}
   });
 }
+extractForm.elements.mode.addEventListener("change",()=>{
+  const selected=extractForm.elements.mode.value==="registered-free";
+  extractForm.querySelector(".extract-free-confirm").hidden=!selected;
+  extractForm.elements.free_confirmed.required=selected;
+  extractForm.elements.free_confirmed.checked=false;
+});
 connectContentTool(extractForm,async()=>{
-  const data=await request("/api/v1/services/tools/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:[extractForm.elements.url.value.trim()]})});
+  const data=await request("/api/v1/services/tools/extract",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({urls:[extractForm.elements.url.value.trim()],mode:extractForm.elements.mode.value,free_confirmed:extractForm.elements.free_confirmed.checked})});
   const rows=data.results||[];
   return {text:rows.map(row=>[row.title,row.url,row.content,row.truncated?"[Extrait limité]":""].filter(Boolean).join("\n")).join("\n\n"),message:rows.length?"Lecture terminée.":"Aucun contenu accessible ; aucun nouvel essai automatique."};
 });
