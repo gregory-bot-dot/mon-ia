@@ -171,3 +171,48 @@ test("Cloudflare native ANGUS grant is explicit, revocable and fails closed on i
   assert.equal((await run()).status,503);
   assert.equal(calls,1);
 });
+
+test("AI HUB auto chat selects four free connections and respects stored cooldown and owner isolation",async t=>{
+  const {default:worker}=await import("../worker.js");
+  const {handleProviderManagement}=await import("../provider-management.js");
+  const {WORKERS_AI_MODEL}=await import("../free-provider-discovery.js");
+  const {sqlite,db}=fixture(t);
+  for(const name of ["0005_ai_provider_health.sql","0006_ai_provider_usage.sql"]) sqlite.exec(read("migrations/"+name));
+  const attempts=[];
+  const env={DB:db,FIREBASE_API_KEY:"test",GROQ_API_KEY:"fake-groq","Ai-Hub":"fake-openrouter",AI_HUB_CREDENTIAL_ENCRYPTION_KEY:"test-secret-only-at-least-32-characters",AI_HUB_WORKERS_AI_FREE_CONFIRMED:"true",AI:{async run(model,input){
+    attempts.push("cloudflare");assert.equal(model,WORKERS_AI_MODEL);assert.equal(input.max_tokens,1024);
+    return {response:"OK",usage:{total_tokens:12,completion_tokens:1}};
+  }}};
+  const auth={user:{localId:"u"},aiHubSession:true};
+  const registered=await handleProviderManagement(new Request("https://example.test/api/v1/providers/credentials",{method:"POST",body:JSON.stringify({providerId:"gemini",apiKey:"fake-gemini",freeTierConfirmed:true})}),env,auth,{});
+  assert.equal(registered.status,201);
+  const id=(await registered.json()).credential.id;
+  sqlite.prepare("UPDATE ai_provider_credentials SET status='active',last_test_status='success' WHERE id=?").run(id);
+  let owner="u";
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(String(url).includes("identitytoolkit.googleapis.com")) return Response.json({users:[{localId:owner}]});
+    if(String(url).includes("api.groq.com")) attempts.push(JSON.parse(options.body).model==="openai/gpt-oss-20b"?"groq20":"groq");
+    else if(String(url).includes("openrouter.ai")) attempts.push("openrouter");
+    else if(String(url).includes("generativelanguage.googleapis.com")){assert.equal(options.headers["x-goog-api-key"],"fake-gemini");attempts.push("gemini");}
+    else assert.fail("unknown upstream");
+    return Response.json({error:{message:"quota",code:"rate_limit"}},{status:429,headers:{"Retry-After":"60"}});
+  });
+  const run=(routing="auto",stream=false,extra={})=>worker.fetch(new Request("https://example.test/",{method:"POST",headers:{Authorization:"Bearer firebase","Content-Type":"application/json"},body:JSON.stringify({provider:"groq",routing,stream,messages:[{role:"user",content:"Bonjour"}],...extra})}),env);
+  const result=await run();
+  assert.equal(result.status,200);assert.equal(result.headers.get("X-AI-HUB-Provider"),"cloudflare");assert.equal(result.headers.get("X-AI-HUB-Fallback"),"true");
+  assert.deepEqual(attempts,["groq","openrouter","gemini","cloudflare"]);
+  attempts.length=0;
+  // All three provider/model cooldowns are now stored. No fresh calls to them.
+  const second=await run("auto",true);
+  assert.equal(second.status,200);assert.match(await second.text(),/data: \[DONE\]/);
+  assert.deepEqual(attempts,["cloudflare"]);
+  attempts.length=0;
+  owner="other-user";
+  const third=await run();
+  assert.equal(third.status,200);assert.deepEqual(attempts,["cloudflare"]);
+  attempts.length=0;
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="false";
+  const denied=await run();
+  assert.equal(denied.status,502);assert.ok((await denied.json()).retryAfterMs>0);
+  assert.deepEqual(attempts,["groq20"]); // a distinct, not-yet-cooled model remains eligible
+});

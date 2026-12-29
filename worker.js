@@ -5,11 +5,12 @@
 
 import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS } from "./provider-catalog.js";
 import { handleMissionGateway } from "./mission-gateway.js";
-import { chatPolicy, routeAI } from "./ai-router.js";
+import { chatPolicy, autoChatPolicy, routeAI } from "./ai-router.js";
 import { completeProvider } from "./ai-provider-adapters.js";
-import { WORKERS_AI_POOL, workersAIEnabled } from "./free-provider-discovery.js";
+import { WORKERS_AI_POOL, workersAIEnabled, workersAITextCompatible } from "./free-provider-discovery.js";
 import { completeWorkersAI } from "./workers-ai-provider.js";
 import { chatOutputBudget, recentHistory } from "./ai-token-budget.js";
+import { chainRetryDelayMs } from "./ai-provider-errors.js";
 
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -2229,6 +2230,10 @@ body.systemPrompt =
     // Preserve the existing default for legacy callers. The UI sends its
     // selected provider explicitly, including Groq for automatic routing.
     const providerName = body.provider || "openrouter";
+    const autoRouting = body.routing === "auto";
+    if(autoRouting && (auth.aiHubSession!==true || !["groq","openrouter"].includes(providerName))) {
+      return json({error:"Le routage automatique est réservé au chat AI HUB."},403,cors);
+    }
     const provider = AI_PROVIDERS[providerName];
     const requestedModel = body.model ?? undefined;
     if (requestedModel !== undefined && (typeof requestedModel !== "string" || !provider.models.includes(requestedModel))) {
@@ -2263,16 +2268,18 @@ body.systemPrompt =
     if (providerName === "cloudflare" && !workersAIEnabled(env,auth)) {
       return json({error:"Cloudflare Workers AI désactivé : confirmation du forfait gratuit requise.",code:"WORKERS_AI_NOT_ENABLED"},403,cors);
     }
-    if (!await keyFor(providerName)) {
+    if (!autoRouting && !await keyFor(providerName)) {
       return json({ error: "Clé API " + provider.label + " absente ou non testée dans AI HUB." }, 503, cors);
     }
 
     const maxTokens = chatOutputBudget(mode, messages);
     const credentials = {groq:await keyFor("groq"),openrouter:await keyFor("openrouter")};
-    if (providerName === "gemini") credentials.gemini = await keyFor("gemini");
-    if (providerName === "cloudflare") credentials.cloudflare = await keyFor("cloudflare");
+    const workersCompatible=!hasImages&&workersAITextCompatible(messages);
+    if (providerName === "gemini" || autoRouting) credentials.gemini = await keyFor("gemini");
+    if (providerName === "cloudflare" || (autoRouting&&workersCompatible&&maxTokens<=2048)) credentials.cloudflare = await keyFor("cloudflare");
+    if(autoRouting && !Object.values(credentials).some(Boolean)) return json({error:"Aucune connexion IA disponible.",code:"AI_PROVIDER_NOT_CONFIGURED"},503,cors);
     const routed = await routeAI({
-      policy:chatPolicy({provider:providerName,model:selectedModel,hasImages,maxTokens}),
+      policy:(autoRouting?autoChatPolicy:chatPolicy)({provider:providerName,model:selectedModel,hasImages,maxTokens,workersCompatible}),
       credentials,db:env.DB,
       execute:candidate => candidate.provider === "cloudflare"
         ? completeWorkersAI({...candidate,env,auth,profile:"chat",messages,stream,maxTokens})
@@ -2284,11 +2291,13 @@ body.systemPrompt =
     if (!routed.ok) {
       const last = routed.attempts.at(-1);
       const failureCode = last?.code || "PROVIDER_UNAVAILABLE";
+      const retryAfterMs = chainRetryDelayMs(routed.attempts);
       return json({
         error: failureCode === "COOLDOWN" ? "Fournisseurs temporairement limités. Réessayez après le délai de reprise." : "Aucune réponse IA complète disponible (" + failureCode + ").",
         code:failureCode,provider:providerName,model:selectedModel,
         fallbackAttempted:routed.fallbackAttempted,status:last?.status || 502,
-      },502,cors);
+        ...(retryAfterMs===undefined?{}:{retryAfterMs}),
+      },502,{...cors,...(retryAfterMs===undefined?{}:{"Retry-After":String(Math.ceil(retryAfterMs/1000))})});
     }
     const upstream = routed.value.response;
     const activeProvider = routed.selected.provider;

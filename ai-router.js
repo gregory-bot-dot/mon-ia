@@ -62,13 +62,47 @@ export function chatPolicy({provider, model, hasImages = false, maxTokens}) {
   };
 }
 
+// The AI HUB UI explicitly opts in to automatic routing. Manual selections and
+// legacy clients keep chatPolicy, including their existing authorization rules.
+export function autoChatPolicy({provider,model,hasImages=false,maxTokens,workersCompatible=false}) {
+  const primary=candidate(provider,model);
+  const knownText=[
+    candidate("groq",DEFAULT_MODELS.groq),
+    candidate("openrouter",DEFAULT_MODELS.openrouter),
+    candidate("gemini",DEFAULT_MODELS.gemini),
+    ...(workersCompatible&&maxTokens<=2048?[candidate("cloudflare",ANGUS_PROVIDERS.cloudflare.model)]:[]),
+  ];
+  const independent=(hasImages?[candidate("openrouter",ANGUS_PROVIDERS.openrouter.visionModel),candidate("gemini",DEFAULT_MODELS.gemini)]:knownText)
+    .filter(item=>item.provider!==primary.provider);
+  return {
+    profile:"chat",primary,hasImages,budgetMs:45000,maxAttempts:4,
+    primaryTimeoutMs:maxTokens>2048?25000:15000,
+    fallbackTimeoutMs:maxTokens>2048?22000:15000,
+    plannedFallbacks:independent,
+    fallbacks(error) {
+      const secondary=hasImages
+        ? CHAT_MODES.vision.map(id=>candidate("openrouter",id))
+        : [
+            ...(provider==="openrouter"&&model!==DEFAULT_MODELS.openrouter?[candidate("openrouter",DEFAULT_MODELS.openrouter)]:[]),
+            ...(provider==="groq"&&Number(error?.status)===429&&model!==ANGUS_PROVIDERS.groq.quotaFallbackModel?[candidate("groq",ANGUS_PROVIDERS.groq.quotaFallbackModel)]:[]),
+          ];
+      return [...independent,...secondary];
+    },
+    reserveMs(current,pending) {
+      // Give other independent configured providers a chance within 45 s;
+      // secondary models never consume time reserved for an independent pool.
+      return Math.min(3,new Set(pending.filter(item=>item.provider!==current.provider).map(item=>item.provider)).size)*8000;
+    },
+  };
+}
+
 export function angusPolicy({primary, hasImages = false, complex = false, hasOpenRouter = false, hasGemini = false, hasWorkersAI = false}) {
   // Long text requests benefit from a larger Gemini window, but only
   // within the existing shared deadline (ANGUS itself times out at 65 s).
   const extendedGemini = complex && hasGemini && !hasImages;
   return {
     profile:"angus", primary, hasImages, budgetMs:58000, maxAttempts:4,
-    primaryTimeoutMs:complex ? (extendedGemini && primary.provider !== "gemini" ? 24000 : 28000) : 18000,
+    primaryTimeoutMs:complex ? (hasWorkersAI&&extendedGemini&&hasOpenRouter&&primary.provider==="groq"?18000:extendedGemini && primary.provider !== "gemini" ? 24000 : 28000) : 18000,
     fallbackTimeoutMs:complex ? 22000 : 15000,
     attemptTimeoutMs(current, isPrimary) {
       if (extendedGemini && current.provider === "gemini") return 45000;
@@ -88,8 +122,11 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
         : [...generic, ...gemini, ...cloudflare, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
     },
     reserveMs(current, pending) {
-      // Reserve actual execution time for the independent Gemini connection.
-      if (pending.some(item => item.provider === "gemini")) return extendedGemini ? 25000 : 17000;
+      // If Cloudflare is available, keep a separate window for the fourth pool.
+      // Without it preserve the existing Gemini reservation and maximum.
+      const nativePending=pending.some(item=>item.provider==="cloudflare"&&current.provider!=="cloudflare");
+      if (pending.some(item => item.provider === "gemini")) return nativePending?(extendedGemini?28000:18000):(extendedGemini ? 25000 : 17000);
+      if(nativePending) return complex?10000:8000;
       // Preserve time for Groq 20b when quota on 120b made it a candidate.
       return current.provider === "openrouter" && pending.some(item => item.provider === "groq" && item.model === ANGUS_PROVIDERS.groq.quotaFallbackModel) ? 12000 : 0;
     },
@@ -131,7 +168,8 @@ export async function routeAI({policy, credentials, db, execute}) {
         throw Object.assign(providerFailure(400,"MODEL_INCOMPATIBLE"),{skipped:true});
       }
       if (!key) throw Object.assign(providerFailure(503,"CREDENTIAL_UNAVAILABLE"),{skipped:true});
-      const reserve = policy.reserveMs?.(current, pending.filter(item => credentialFor(item.provider) && !denied.has(item.provider))) || 0;
+      const future = isPrimary && policy.plannedFallbacks ? policy.plannedFallbacks : pending;
+      const reserve = policy.reserveMs?.(current, future.filter(item => credentialFor(item.provider) && !denied.has(item.provider))) || 0;
       const cap = policy.attemptTimeoutMs?.(current,isPrimary) ?? (isPrimary ? policy.primaryTimeoutMs : policy.fallbackTimeoutMs);
       const attemptMs = Math.min(cap, deadline - Date.now() - reserve);
       if (attemptMs < 1000) throw Object.assign(providerFailure(408,"DEADLINE_EXCEEDED"),{skipped:true});
@@ -148,7 +186,7 @@ export async function routeAI({policy, credentials, db, execute}) {
       const blockedProvider = [401,402,403].includes(Number(error?.status)) || error?.providerWide === true;
       if (blockedProvider) denied.add(current.provider);
       // A native binding timeout cannot cancel the underlying invocation.
-      if (profile==="angus" && current.provider==="cloudflare" && ["TimeoutError","AbortError"].includes(error?.name)) {
+      if (current.provider==="cloudflare" && ["TimeoutError","AbortError"].includes(error?.name)) {
         if(isPrimary) primaryError=error;
         break;
       }

@@ -208,3 +208,15 @@ test("la vérification finale demande une sortie bornée et refuse une réponse 
   assert.equal(calls[1].max_tokens,1200);
   assert.equal((await result.json()).provider,"openrouter");
 });
+
+test("auto routing is restricted to the AI HUB session and does not widen third-party access",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url)=>{
+    calls.push(String(url));
+    assert.match(String(url),/identitytoolkit.googleapis.com/);
+    return String(url).endsWith("key=menu")?Response.json({users:[{localId:"u"}]}):new Response("",{status:401});
+  });
+  const result=await worker.fetch(chatRequest({provider:"groq",routing:"auto"}),{FIREBASE_API_KEY:"hub",MENU_FIREBASE_API_KEY:"menu",GROQ_API_KEY:"fake"});
+  assert.equal(result.status,403);
+  assert.equal(calls.length,2);
+});

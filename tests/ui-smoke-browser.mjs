@@ -12,8 +12,13 @@ try {
   const mockAuth={currentUser:{getIdToken:async()=>"fixture"},onAuthStateChanged(){}};
   window.firebase={apps:[{}],initializeApp(){},auth(){return mockAuth}};
   let cloudflareGranted=true;
+  const chatRequests=[];
   window.fetch=async (url,options={})=>{
     const path=new URL(url).pathname;
+    if(path==="/"&&options.method==="POST"){
+      chatRequests.push(JSON.parse(options.body));
+      return Response.json({choices:[{message:{content:"OK"}}]},{headers:{"X-AI-HUB-Provider":"cloudflare","X-AI-HUB-Model":"llama-fixture","X-AI-HUB-Fallback":"true"}});
+    }
     if(path.endsWith("/runtime/cloudflare/apps/angus")){
       if(options.method==="POST"){if(JSON.parse(options.body).freeTierConfirmed!==true)throw Error("missing confirmation");cloudflareGranted=true;}
       else if(options.method==="DELETE")cloudflareGranted=false;
@@ -72,6 +77,19 @@ try {
     window.closeServiceRegistry();
     check(visible(document.querySelector(".composer")),"composer not restored");
     check(!visible(document.querySelector("#externalServicesPanel")),"registry not closed");
+    useWelcomeAction("auto","",false);changeProvider("auto");
+    document.getElementById("prompt").value="Réponds OK.";
+    await sendMessage();
+    check(chatRequests.length===1&&chatRequests[0].routing==="auto"&&chatRequests[0].provider==="groq","automatic chat not opted in");
+    await regenerate();
+    check(chatRequests.length===2&&chatRequests[1].routing==="auto","automatic regeneration lost routing");
+    lastRequest=null;
+    await regenerate();
+    check(chatRequests.length===3&&chatRequests[2].routing==="auto","automatic regeneration after reload lost routing");
+    changeProvider("groq");
+    document.getElementById("prompt").value="OK";
+    await sendMessage();
+    check(chatRequests.length===4&&!chatRequests[3].routing,"manual chat changed");
     document.body.dataset.testResult="PASS";
   })().catch(err=>document.body.dataset.testResult="FAIL "+err.message);
   </script>`;
