@@ -78,3 +78,14 @@ test("préflight autorisé avec les en-têtes existants",async()=>{
   assert.equal(result.headers.get("Access-Control-Allow-Origin"),origin);
   assert.match(result.headers.get("Access-Control-Allow-Headers"),/Authorization/);
 });
+test("le diagnostic de transport est réservé à la sonde invalide et ne divulgue pas de jeton", async t => {
+  const logged=[];
+  t.mock.method(console,"warn",(...args)=>logged.push(args[1]));
+  t.mock.method(globalThis,"fetch",async()=>{throw new TypeError("network detail: Bearer invalid-smoke-test-token");});
+  await worker.fetch(request("/test-gateway","GET",undefined,{Authorization:"Bearer invalid-smoke-test-token"}),env);
+  assert.equal(logged[0].phase,"fetch");
+  assert.match(logged[0].diagnostic,/network detail/);
+  assert.doesNotMatch(logged[0].diagnostic,/invalid-smoke-test-token/);
+  await worker.fetch(request("/m-1"),env);
+  assert.equal(logged[1].diagnostic,undefined);
+});
