@@ -566,7 +566,7 @@ export default {
     }
 
     // Les missions des applications sont authentifiées par ANGUS, pas par le Firebase AI HUB.
-    const missionGateway = await handleMissionGateway(request, cors);
+    const missionGateway = await handleMissionGateway(request, env, cors);
     if (missionGateway) return missionGateway;
 
         // AUTHENTIFICATION

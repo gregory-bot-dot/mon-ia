@@ -19,7 +19,9 @@ de l'application. La passerelle ne crée ni autorisation ni droit d'accès
 nouveau. L'origine GitHub Pages existante doit rester autorisée dans les
 variables CORS d'AI HUB. Les erreurs ANGUS sont conservées et les actions POST
 ne sont jamais rejouées automatiquement. Aucun appel IA supplémentaire n'est
-généré par cette passerelle ; elle ajoute cependant un saut réseau.
+généré par cette passerelle ; elle ajoute une invocation interne Workers.
+Le Service Binding Cloudflare `ANGUS_API` pointe sur `angus-api`. Aucun
+appel public de secours n'est effectué si le binding est absent.
 
 Déployer et vérifier le Worker AI HUB avant de modifier le client What If Lab.
 Tester une mission réelle (plan, historique, avance), puis intégrer Video Studio.
