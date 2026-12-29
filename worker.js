@@ -1063,48 +1063,60 @@ export default {
           return json({ error: "Seuls les liens TikTok sont acceptés." }, 400, cors);
         }
 
-        // TikWM est utilisé sans clé API ni abonnement.
-        // Seule l'URL publique de la vidéo est transmise à ce service tiers.
+        // TikWM first, then official TikTok oEmbed for public metadata.
         const form = new URLSearchParams();
         form.set("url", videoUrl);
         form.set("hd", "1");
-
-        const upstream = await fetch("https://www.tikwm.com/api/", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Accept": "application/json",
-            "User-Agent": "Mozilla/5.0"
-          },
-          body: form.toString()
-        });
-
-        if (!upstream.ok) {
-          return json(
-            { error: "Le service gratuit TikWM est indisponible (HTTP " + upstream.status + ")." },
-            502,
-            cors
-          );
+        let primaryError = "";
+        try {
+          const upstream = await fetch("https://www.tikwm.com/api/", {
+            method: "POST",
+            headers: {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json", "User-Agent": "Mozilla/5.0"},
+            body: form.toString(),
+            signal: AbortSignal.timeout(7000)
+          });
+          const result = await upstream.json();
+          if (!upstream.ok || result.code !== 0 || !result.data) {
+            throw new Error(String(result.msg || "TikWM HTTP " + upstream.status));
+          }
+          const video = result.data;
+          const caption = [video.title, video.content_desc, video.desc, video.description, video.caption, video.text]
+            .filter(value => typeof value === "string" && value.trim()).sort((a,b) => b.length-a.length)[0] || "";
+          if (!caption.trim()) throw new Error("TikWM : légende absente.");
+          return json({
+            title: String(video.title || caption).trim(),
+            caption: caption.trim(),
+            author: video.author && video.author.unique_id ? video.author.unique_id : "",
+            cover_url: video.cover || "",
+            video_url: video.hdplay || video.play || "",
+            audio_url: video.music || "",
+            source: "tikwm"
+          }, 200, cors);
+        } catch (error) {
+          primaryError = String(error.message || "TikWM indisponible");
         }
-
-        const result = await upstream.json();
-        if (result.code !== 0 || !result.data) {
-          return json(
-            { error: result.msg || "TikWM ne parvient pas à récupérer cette vidéo." },
-            502,
-            cors
-          );
+        try {
+          const endpoint = new URL("https://www.tiktok.com/oembed");
+          endpoint.searchParams.set("url", videoUrl);
+          const fallback = await fetch(endpoint.toString(), {
+            headers: {"Accept": "application/json"},
+            signal: AbortSignal.timeout(7000)
+          });
+          if (!fallback.ok) throw new Error("HTTP " + fallback.status);
+          const data = await fallback.json();
+          const title = typeof data.title === "string" ? data.title.trim() : "";
+          if (!title) throw new Error("Aucune description disponible");
+          return json({
+            title, caption: title,
+            author: typeof data.author_name === "string" ? data.author_name : "",
+            cover_url: typeof data.thumbnail_url === "string" ? data.thumbnail_url : "",
+            video_url: "", audio_url: "",
+            source: "tiktok-oembed",
+            partial: true
+          }, 200, cors);
+        } catch (error) {
+          return json({error: "TikWM : " + primaryError + " ; TikTok oEmbed : " + String(error.message || "indisponible")}, 502, cors);
         }
-
-        const video = result.data;
-        return json({
-          title: String(video.title || "").trim(),
-          author: video.author && video.author.unique_id ? video.author.unique_id : "",
-          cover_url: video.cover || "",
-          video_url: video.hdplay || video.play || "",
-          audio_url: video.music || "",
-          source: "tikwm"
-        }, 200, cors);
       } catch (error) {
         return json(
           { error: error.message || "Récupération TikTok impossible." },
