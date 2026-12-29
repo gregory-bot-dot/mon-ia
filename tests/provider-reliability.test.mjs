@@ -1,0 +1,239 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+import { createHmac } from "node:crypto";
+import worker from "../worker.js";
+import { credentialScope, getProviderCooldown, recordProviderOutcome, retryDelayMs, withProviderHealth } from "../ai-provider-health.js";
+import { recentHistory, chatOutputBudget, angusOutputBudget } from "../ai-token-budget.js";
+import { fetchChatResponse } from "../ai-chat-transport.js";
+
+function database(t) {
+  const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec(readFileSync(new URL("../migrations/0005_ai_provider_health.sql", import.meta.url), "utf8"));
+  sqlite.exec("CREATE TABLE ai_runtime_application_grants(app_id TEXT, provider_id TEXT, enabled INTEGER); INSERT INTO ai_runtime_application_grants VALUES ('angus','groq',1),('angus','openrouter',1);");
+  t.after(() => sqlite.close());
+  // D1-like adapter with actual SQLite storage and SQL execution.
+  return { sqlite, db:{prepare(sql) { return {bind(...args) {
+    return {first:async () => sqlite.prepare(sql).get(...args), run:async () => sqlite.prepare(sql).run(...args)};
+  }}; } } };
+}
+
+function chatRequest(body = {}) {
+  return new Request("https://example.test/", {
+    method:"POST", headers:{Authorization:"Bearer firebase-test", "Content-Type":"application/json"},
+    body:JSON.stringify({provider:"groq", stream:false, messages:[{role:"user", content:"Bonjour"}], ...body}),
+  });
+}
+
+function angusRequest(input = {}) {
+  const body = JSON.stringify({mode:"conversation", message:"Bonjour", ...input});
+  const timestamp = String(Date.now());
+  const signature = createHmac("sha256","service-test").update("user-test\n"+timestamp+"\n"+body).digest("base64url");
+  return new Request("https://example.test/api/v1/apps/angus/ai/complete", {
+    method:"POST", headers:{Authorization:"Bearer service-test","X-Angus-User-Id":"user-test","X-Angus-Timestamp":timestamp,"X-Angus-Signature":signature}, body,
+  });
+}
+const envFor = db => ({DB:db, FIREBASE_API_KEY:"firebase-test-key", ANGUS_SERVICE_TOKEN:"service-test", GROQ_API_KEY:"groq-test-key", "Ai-Hub":"or-test-key", OPENROUTER_API_KEY:"or-test-key"});
+const ok = (text="OK") => Response.json({choices:[{message:{content:text}}]});
+const isFirebase = url => String(url).startsWith("https://identitytoolkit.googleapis.com/");
+const firebase = () => Response.json({users:[{localId:"user-test"}]});
+
+test("Retry-After seconds, date, minimum, missing header; 404 expires in five minutes", () => {
+  const now=Date.parse("2026-01-01T00:00:00Z");
+  assert.equal(retryDelayMs(429,"15",now),15000);
+  assert.equal(retryDelayMs(429,"Thu, 01 Jan 2026 00:01:00 GMT",now),60000);
+  assert.equal(retryDelayMs(429,"0",now),1000);
+  assert.equal(retryDelayMs(429,"invalid",now),60000);
+  assert.equal(retryDelayMs(404,null,now),300000);
+  assert.equal(retryDelayMs(502,null,now),0);
+});
+
+test("SQLite cooldown is persistent, isolated by key/model, and not extended by a skip", async t => {
+  const {db,sqlite}=database(t);
+  const scope=await credentialScope("secret-test");
+  const other=await credentialScope("other-test");
+  const now=Date.now();
+  await recordProviderOutcome(db,{providerId:"groq",quotaScope:scope,modelId:"120b",status:429,retryAfter:"15"},now);
+  assert.equal(await getProviderCooldown(db,"groq",scope,"120b",now+5000),10000);
+  assert.equal(await getProviderCooldown(db,"groq",scope,"20b",now),0);
+  assert.equal(await getProviderCooldown(db,"groq",other,"120b",now),0);
+  assert.equal(await getProviderCooldown(db,"groq",scope,"120b",now+15000),0);
+  await assert.rejects(withProviderHealth({db,providerId:"groq",key:"secret-test",modelId:"120b",deadline:now+30000,attemptMs:15000},()=>assert.fail("no upstream call")),e=>e.providerCode==="COOLDOWN");
+  const row=sqlite.prepare("SELECT * FROM ai_provider_health").get();
+  assert.equal(row.consecutive_failures,1);
+  assert.equal(row.cooldown_until_ms,now+15000);
+  assert.notEqual(row.quota_scope,"secret-test");
+});
+
+test("provider-wide cooldown blocks other models only for that key", async t => {
+  const {db}=database(t);
+  const scope=await credentialScope("one-key");
+  const now=Date.now();
+  await recordProviderOutcome(db,{providerId:"openrouter",quotaScope:scope,modelId:"",status:429,retryAfter:"120"},now);
+  assert.equal(await getProviderCooldown(db,"openrouter",scope,"openrouter/free",now),120000);
+  assert.equal(await getProviderCooldown(db,"openrouter",scope,"other:free",now),120000);
+});
+
+test("chat 429 -> ANGUS skips same model and key without a new Groq request", async t => {
+  const {db,sqlite}=database(t);
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const payload=JSON.parse(options.body); calls.push(payload.model);
+    assert.ok(payload.max_tokens > 0);
+    if(payload.model==="openai/gpt-oss-120b") return Response.json({error:{code:"quota"}},{status:429,headers:{"Retry-After":"60"}});
+    return ok();
+  });
+  const env=envFor(db);
+  assert.equal((await worker.fetch(chatRequest(),env)).headers.get("X-AI-HUB-Provider"),"openrouter");
+  const mission=await worker.fetch(angusRequest(),env);
+  assert.equal(mission.status,200);
+  assert.equal((await mission.json()).model,"openrouter/free");
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","openrouter/free"]);
+  assert.equal(sqlite.prepare("SELECT consecutive_failures FROM ai_provider_health WHERE provider_id='groq'").get().consecutive_failures,1);
+});
+
+test("404 model is not repeatedly contacted by the chat", async t => {
+  const {db}=database(t); const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const model=JSON.parse(options.body).model; calls.push(model);
+    return model==="nvidia/nemotron-3-ultra-550b-a55b:free" ? new Response("",{status:404}) : ok();
+  });
+  const body={provider:"openrouter",model:"nvidia/nemotron-3-ultra-550b-a55b:free"};
+  const env=envFor(db);
+  assert.equal((await worker.fetch(chatRequest(body),env)).status,200);
+  assert.equal((await worker.fetch(chatRequest(body),env)).status,200);
+  assert.deepEqual(calls,[body.model,"openrouter/free","openrouter/free"]);
+});
+
+test("chat empty and truncated responses trigger fallback without fake success",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    calls.push(JSON.parse(options.body).model);
+    return calls.length===1 ? ok("") : calls.length===2 ? Response.json({choices:[{finish_reason:"length",message:{content:"partial"}}]}) : ok("complete");
+  });
+  const result=await worker.fetch(chatRequest({provider:"openrouter",mode:"gemma"}),envFor(null));
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).choices[0].message.content,"complete");
+  assert.equal(calls.length,3);
+});
+
+test("ANGUS caps actual upstream attempts at four and still prioritizes 20b",async t=>{
+  const {db}=database(t);const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const model=JSON.parse(options.body).model;calls.push(model);
+    return Response.json({error:{message:"quota",code:"rate_limit"}},{status:model.includes("groq")||model.includes("gpt-oss")?429:404});
+  });
+  const result=await worker.fetch(angusRequest(),envFor(db));
+  assert.equal(result.status,502);
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","google/gemma-4-26b-a4b-it:free","openai/gpt-oss-20b"]);
+});
+
+test("ANGUS rejects malformed plan and tries a permitted free fallback",async t=>{
+  const {db}=database(t);const calls=[];
+  const valid={title:"Plan",objective:"Objectif",clarificationQuestions:[],steps:[{title:"Recherche",description:"Rechercher",skillIds:[],dependsOn:[]}]};
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    calls.push(JSON.parse(options.body).model); return ok(calls.length===1?"pas du JSON":JSON.stringify(valid));
+  });
+  const result=await worker.fetch(angusRequest({mode:"mission_plan"}),envFor(db));
+  assert.equal(result.status,200);
+  assert.deepEqual(JSON.parse((await result.json()).content),valid);
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free"]);
+});
+
+test("ANGUS never uses revoked Groq and can try authorized OpenRouter specialists",async t=>{
+  const {db,sqlite}=database(t);
+  sqlite.exec("UPDATE ai_runtime_application_grants SET enabled=0 WHERE provider_id='groq'");
+  // No personal credential available.
+  sqlite.exec("CREATE TABLE ai_application_grants(app_id TEXT,allow_generation INTEGER,allow_paid INTEGER,credential_id TEXT); CREATE TABLE ai_provider_credentials(id TEXT,encrypted_api_key TEXT,encryption_version INTEGER,provider_id TEXT,status TEXT,last_test_status TEXT,updated_at TEXT)");
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    calls.push(JSON.parse(options.body).model);
+    return calls.length===1?new Response("",{status:404}):ok();
+  });
+  const result=await worker.fetch(angusRequest(),envFor(db));
+  assert.equal(result.status,200);
+  assert.deepEqual(calls,["openrouter/free","google/gemma-4-26b-a4b-it:free"]);
+});
+
+test("all free candidates fail quickly when deadline has already expired",async()=>{
+  await assert.rejects(withProviderHealth({db:null,providerId:"groq",key:"x",modelId:"m",deadline:Date.now()-1,attemptMs:15000},()=>assert.fail("must not call")),e=>e.providerCode==="DEADLINE_EXCEEDED");
+});
+
+test("history budget discards older complete messages, output caps distinguish simple and final",()=>{
+  const history=[{role:"user",content:"x".repeat(200)},{role:"assistant",content:"previous"},{role:"user",content:"recent"}];
+  assert.deepEqual(recentHistory(history,30),[{role:"user",content:"recent"}]);
+  assert.equal(chatOutputBudget("code",[{content:"code"}]),4096);
+  assert.equal(angusOutputBudget("conversation","Bonjour"),1024);
+  assert.equal(angusOutputBudget("conversation","RÉVISION FINALE AUTONOME"),4096);
+});
+
+test("stream transport preserves SSE, bounds missing first data and rejects non-SSE",async t=>{
+  const encoder=new TextEncoder();
+  const data='data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n';
+  t.mock.method(globalThis,"fetch",async()=>new Response(new ReadableStream({start(c){c.enqueue(encoder.encode(data));c.close();}}),{headers:{"Content-Type":"text/event-stream"}}));
+  const result=await fetchChatResponse("https://example.test",{},{stream:true,timeoutMs:1000});
+  assert.equal(await result.text(),data);
+});
+
+test("stream initial timeout aborts provider fetch before fallback",async t=>{
+  t.mock.method(globalThis,"fetch",async(_url,options)=>new Response(new ReadableStream({start(c){
+    options.signal.addEventListener("abort",()=>c.error(options.signal.reason),{once:true});
+  }}),{headers:{"Content-Type":"text/event-stream"}}));
+  await assert.rejects(fetchChatResponse("https://example.test",{},{stream:true,timeoutMs:15}),e=>e.name==="TimeoutError");
+});
+
+test("a non-SSE 200 is not accepted as a streaming success",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>ok());
+  await assert.rejects(fetchChatResponse("https://example.test",{},{stream:true,timeoutMs:1000}),e=>e.providerCode==="INVALID_STREAM");
+});
+
+test("SSE error before assistant content allows chat to fall back",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    calls.push(JSON.parse(options.body).model);
+    const s=calls.length===1 ? 'data: {"error":{"code":429,"message":"quota"}}\n\n' : 'data: {"choices":[{"delta":{"content":"OK"}}]}\n\ndata: [DONE]\n\n';
+    return new Response(s,{headers:{"Content-Type":"text/event-stream"}});
+  });
+  const result=await worker.fetch(chatRequest({stream:true,model:null}),envFor(null));
+  assert.equal(result.headers.get("X-AI-HUB-Provider"),"openrouter");
+  assert.match(await result.text(),/OK/);
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free"]);
+});
+
+test("heartbeats and role-only data do not prematurely accept an empty stream",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>new Response(': keep alive\n\ndata: {"choices":[{"delta":{"role":"assistant"}}]}\n\ndata: [DONE]\n\n',{headers:{"Content-Type":"text/event-stream"}}));
+  await assert.rejects(fetchChatResponse("https://example.test",{},{stream:true,timeoutMs:1000}),e=>e.providerCode==="EMPTY_STREAM");
+});
+
+test("stream truncation is surfaced instead of silently saving partial output",async t=>{
+  const encoder=new TextEncoder();
+  t.mock.method(globalThis,"fetch",async()=>new Response(new ReadableStream({start(c){
+    c.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n'));
+    c.enqueue(encoder.encode('data: {"choices":[{"finish_reason":"length","delta":{}}]}\n\n'));
+    c.close();
+  }}),{headers:{"Content-Type":"text/event-stream"}}));
+  const result=await fetchChatResponse("https://example.test",{},{stream:true,timeoutMs:1000});
+  await assert.rejects(result.text(),e=>e.providerCode==="OUTPUT_TRUNCATED");
+});
+
+test("an explicit OpenRouter account quota skips other OpenRouter models and persists for chat",async t=>{
+  const {db}=database(t);
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    if(isFirebase(url)) return firebase();
+    const model=JSON.parse(options.body).model;calls.push(model);
+    if(model==="openai/gpt-oss-120b") return Response.json({error:{code:"rate_limit",message:"quota"}},{status:429});
+    if(model==="openrouter/free") return Response.json({error:{code:429,message:"free-models-per-day account-wide quota"}},{status:429,headers:{"Retry-After":"120"}});
+    if(model==="openai/gpt-oss-20b") return ok("OK");
+    throw new Error("account cooldown must skip this model");
+  });
+  const result=await worker.fetch(angusRequest(),envFor(db));
+  assert.equal(result.status,200);
+  assert.deepEqual(calls,["openai/gpt-oss-120b","openrouter/free","openai/gpt-oss-20b"]);
+  assert.ok(await getProviderCooldown(db,"openrouter",await credentialScope("or-test-key"),"google/gemma-4-26b-a4b-it:free")>0);
+});

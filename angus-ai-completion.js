@@ -4,7 +4,8 @@
 import { getActiveApplicationProviderCredential } from "./provider-management.js";
 
 import { ANGUS_PROVIDERS as PROVIDERS } from "./provider-catalog.js";
-import { getProviderCooldown, recordProviderOutcome } from "./ai-provider-health.js";
+import { providerFailure, withProviderHealth } from "./ai-provider-health.js";
+import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
 
 function eligibleForFallback(error) {
   if (error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError") return true;
@@ -65,11 +66,9 @@ function buildMessages(input) {
   }
   const messages = [{ role: "system", content: sections.join("\n\n") }];
   if (input.mode !== "mission_plan" && Array.isArray(input.history)) {
-    for (const item of input.history.slice(-20)) {
-      if (item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string") {
-        messages.push({ role: item.role, content: item.content.slice(0, 30000) });
-      }
-    }
+    const history = input.history.slice(-20).filter(item => item && (item.role === "user" || item.role === "assistant") && typeof item.content === "string");
+    messages.push(...recentHistory(history));
+
   }
   const images = Array.isArray(input.images) ? input.images.slice(0, 3) : [];
   const validImages = images.filter((image) =>
@@ -102,9 +101,10 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
     ? provider.visionModel
     : (modelOverride || provider.model);
   const prompt = messages.at(-1)?.content;
-  const verification = typeof prompt === "string" && prompt.startsWith("RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS");
-  const finalDocument = typeof prompt === "string" && /RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(prompt);
-  const maxTokens = mode === "mission_plan" ? 2500 : verification ? 1200 : finalDocument ? 2800 : null;
+  const maxTokens = angusOutputBudget(mode, prompt);
+  if (providerId === "openrouter" && model !== "openrouter/free" && !model.endsWith(":free")) {
+    throw providerFailure(402, "PAID_MODEL_BLOCKED");
+  }
   const response = await fetch(provider.endpoint, {
     method: "POST",
     headers: {
@@ -117,7 +117,7 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
       messages,
       stream: false,
       temperature: 0.2,
-      ...(maxTokens !== null ? { max_tokens: maxTokens } : {}),
+      max_tokens: maxTokens,
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -137,12 +137,14 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
     }
     const error = new Error("AI_PROVIDER_HTTP_" + response.status);
     error.status = response.status;
-    error.retryAfter = response.headers.get("Retry-After");
+    error.retryAfter = response.headers.get("Retry-After") || (response.status === 429 && /tokens per day|\bTPD\b|daily/i.test(providerMessage) ? "3600" : null);
+    error.providerWide = response.status === 429 && providerId === "openrouter" && /free-models-per-day|account-wide|key-wide|requests per day for (?:your|this) (?:key|account)/i.test(providerMessage);
     error.providerCode = providerCode;
     error.providerMessage = providerMessage;
     throw error;
   }
-  const data = await response.json();
+  let data;
+  try { data = await response.json(); } catch { throw providerFailure(502, "INVALID_RESPONSE"); }
   if (data?.choices?.[0]?.finish_reason === "length") {
     const error = new Error("AI_PROVIDER_OUTPUT_TRUNCATED");
     error.status = 502;
@@ -151,7 +153,23 @@ async function callProvider(providerId, apiKey, messages, mode, timeoutMs = 3500
   }
   const content = data?.choices?.[0]?.message?.content;
   if (typeof content !== "string" || !content.trim()) {
-    throw new Error("AI_PROVIDER_EMPTY_RESPONSE");
+    throw providerFailure(502, "EMPTY_RESPONSE");
+  }
+  if (mode === "mission_plan") {
+    let plan;
+    try { plan = JSON.parse(content); } catch { throw providerFailure(502, "INVALID_PLAN_JSON"); }
+    const fields = ["title", "objective", "clarificationQuestions", "steps"];
+    if (!plan || Array.isArray(plan) || typeof plan !== "object" || Object.keys(plan).length !== fields.length ||
+        !fields.every(field => Object.hasOwn(plan, field)) ||
+        typeof plan.title !== "string" || typeof plan.objective !== "string" ||
+        !Array.isArray(plan.clarificationQuestions) || !plan.clarificationQuestions.every(q => typeof q === "string") ||
+        !Array.isArray(plan.steps) || plan.steps.length > 20 ||
+        (plan.clarificationQuestions.length ? plan.steps.length !== 0 : plan.steps.length === 0) ||
+        plan.steps.some((step,index) => !step || typeof step !== "object" || typeof step.title !== "string" ||
+          typeof step.description !== "string" || !Array.isArray(step.skillIds) || !step.skillIds.every(id => typeof id === "string") ||
+          !Array.isArray(step.dependsOn) || !step.dependsOn.every(dep => Number.isInteger(dep) && dep >= 0 && dep < index))) {
+      throw providerFailure(502, "INVALID_PLAN_SCHEMA");
+    }
   }
   return content.trim();
 }
@@ -226,29 +244,14 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),
   ]);
-  // Hash credentials to isolate quota pools without storing API keys.
-  const scopes = {};
-  for (const [id, key] of Object.entries({groq: groqKey, openrouter: openrouterKey})) {
-    if (key) scopes[id] = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))), b => b.toString(16).padStart(2, "0")).join("");
-  }
+  let attempted = 0;
+  let deadline;
   async function guardedCall(id, key, messages, mode, timeout, override = null) {
     const model = mode === "image_analysis" && PROVIDERS[id].visionModel ? PROVIDERS[id].visionModel : override || PROVIDERS[id].model;
-    const scope = scopes[id];
-    let remaining = 0;
-    try { remaining = await getProviderCooldown(env.DB, id, scope, model); } catch { console.warn("[AI HUB] health read unavailable"); }
-    if (remaining > 0) {
-      const error = new Error("AI_PROVIDER_COOLDOWN");
-      error.status = 429; error.providerCode = "COOLDOWN"; throw error;
-    }
-    const start = Date.now();
-    try {
-      const result = await callProvider(id, key, messages, mode, timeout, override);
-      try { await recordProviderOutcome(env.DB, {providerId:id, quotaScope:scope, modelId:model, status:200, success:true, latencyMs:Date.now()-start}); } catch { console.warn("[AI HUB] health write unavailable"); }
-      return result;
-    } catch (error) {
-      try { await recordProviderOutcome(env.DB, {providerId:id, quotaScope:scope, modelId:model, status:error.status, retryAfter:error.retryAfter, errorCode:error.providerCode || error.name, latencyMs:Date.now()-start}); } catch { console.warn("[AI HUB] health write unavailable"); }
-      throw error;
-    }
+    return withProviderHealth({db:env.DB,providerId:id,key,modelId:model,deadline,attemptMs:timeout}, budget => {
+      attempted++;
+      return callProvider(id, key, messages, mode, budget, override);
+    });
   }
   const imageMode = input.mode === "image_analysis" && Array.isArray(input.images) && input.images.length > 0;
   const primaryId = imageMode
@@ -266,15 +269,18 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   let usedProvider = primaryId;
   let usedModel = imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model;
   let content;
-  const deadline = Date.now() + 58000;
+  deadline = Date.now() + 58000;
+  const complex = input.mode === "mission_plan" || input.mode === "image_analysis" || input.message.length > 2000 ||
+    /VÉRIFICATEUR INDÉPENDANT ANGUS|RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(input.message);
   try {
-    content = await guardedCall(primaryId, keys[primaryId], messages, input.mode, 35000);
+    content = await guardedCall(primaryId, keys[primaryId], messages, input.mode, complex ? 28000 : 18000);
     usedModel = input.mode === "image_analysis" && PROVIDERS[primaryId].visionModel
       ? PROVIDERS[primaryId].visionModel
       : PROVIDERS[primaryId].model;
   } catch (error) {
     const useSmallGroq = !imageMode && primaryId === "groq" && Number(error?.status) === 429;
-    if ((!fallbackId && !useSmallGroq) || !eligibleForFallback(error)) {
+    const openrouterOnlyFallback = !imageMode && primaryId === "openrouter" && openrouterKey;
+    if ((!fallbackId && !useSmallGroq && !openrouterOnlyFallback) || !eligibleForFallback(error)) {
       const status = Number(error?.status) || 502;
       const diagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
       console.error("[AI_HUB_ANGUS_AI] primary provider failed", diagnostic);
@@ -286,17 +292,20 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     const dailyQuota = useSmallGroq && /tokens per day|\bTPD\b|daily/i.test(error?.providerMessage || "");
     const generic = fallbackId ? [{ provider: "openrouter", model: PROVIDERS.openrouter.model }] : [];
     const secondary = useSmallGroq ? [{ provider: "groq", model: PROVIDERS.groq.quotaFallbackModel }] : [];
-    const specialist = fallbackId ? PROVIDERS.openrouter.fallbackModels.map(model => ({ provider: "openrouter", model })) : [];
+    const specialist = fallbackId || openrouterOnlyFallback ? PROVIDERS.openrouter.fallbackModels.map(model => ({ provider: "openrouter", model })) : [];
+    // Give the smaller Groq model a chance before exhausting the deadline
+    // on several OpenRouter specialists. Keep OpenRouter Free first.
     const candidates = dailyQuota
       ? [...generic, ...secondary, ...specialist]
-      : [...generic, ...specialist, ...secondary];
+      : [...generic, ...specialist.slice(0, 1), ...secondary, ...specialist.slice(1)];
     const fallbackAttempts = [];
-    let openrouterDenied = false;
+    let openrouterDenied = primaryId === "openrouter" && error?.providerWide === true;
     let smallGroqAttempted = false;
     for (const candidate of candidates) {
+      if (attempted >= 4 || Date.now() >= deadline) break;
       if (candidate.provider === "openrouter" && openrouterDenied) continue;
-      const reserve = candidate.provider === "openrouter" && useSmallGroq && !smallGroqAttempted ? 24000 : 0;
-      const maxAttempt = candidate.provider === "groq" ? 32000 : dailyQuota ? 15000 : 18000;
+      const reserve = candidate.provider === "openrouter" && useSmallGroq && !smallGroqAttempted ? 12000 : 0;
+      const maxAttempt = complex ? 22000 : 15000;
       const timeout = Math.min(maxAttempt, deadline - Date.now() - reserve);
       if (timeout < 1000) continue;
       if (candidate.provider === "groq") smallGroqAttempted = true;
@@ -314,7 +323,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
           message: String(candidateError?.providerMessage || candidateError?.name || "Erreur").slice(0, 240),
           success: false,
         });
-        if (candidate.provider === "openrouter" && [401, 403].includes(Number(candidateError?.status))) openrouterDenied = true;
+        if (candidate.provider === "openrouter" && ([401, 402, 403].includes(Number(candidateError?.status)) || candidateError?.providerWide)) openrouterDenied = true;
       }
     }
     console.info("[AI_HUB_ANGUS_AI] fallback model attempts", {
@@ -325,7 +334,7 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     });
     if (!content) {
       const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      const fallbackDiagnostic = { provider: fallbackId || "groq", attempts: fallbackAttempts };
+      const fallbackDiagnostic = { provider: fallbackId || (openrouterOnlyFallback ? "openrouter" : "groq"), attempts: fallbackAttempts };
       // ANGUS limite les détails affichés : placer les statuts des secours AVANT le message Groq.
       const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "erreur non classée")).join(" ; ");
       console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });

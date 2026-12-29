@@ -5,6 +5,9 @@
 
 import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS, DEFAULT_MODELS } from "./provider-catalog.js";
 import { handleMissionGateway } from "./mission-gateway.js";
+import { providerFailure, withProviderHealth } from "./ai-provider-health.js";
+import { chatOutputBudget, recentHistory } from "./ai-token-budget.js";
+import { fetchChatResponse } from "./ai-chat-transport.js";
 
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -17,46 +20,33 @@ const SYSTEM_PROMPT =
 const MAX_MESSAGES = 20;
 const MAX_BODY_SIZE = 8_000_000;
 
-async function geminiSseAsOpenAI(body) {
-  const reader = body.getReader();
+function geminiSseAsOpenAI(body) {
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  return new ReadableStream({
-    async start(controller) {
-      let buffer = "";
-      try {
-        while (true) {
-          const part = await reader.read();
-          if (part.done) break;
-          buffer += decoder.decode(part.value, { stream: true });
-          const lines = buffer.split("\n");
-          buffer = lines.pop() || "";
-          for (const line of lines) {
-            if (!line.startsWith("data:")) continue;
-            try {
-              const event = JSON.parse(line.slice(5).trim());
-              const text = (event.candidates?.[0]?.content?.parts || [])
-                .map(part => part.text || "").join("");
-              if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
-            } catch {}
-          }
-        }
-        if (buffer.startsWith("data:")) {
-          try {
-            const event = JSON.parse(buffer.slice(5).trim());
-            const text = (event.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
-            if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({ choices: [{ delta: { content: text } }] }) + "\n\n"));
-          } catch {}
-        }
-        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
-        controller.close();
-      } catch (error) {
-        controller.error(error);
-      } finally {
-        reader.releaseLock();
-      }
+  let buffer = "";
+  function emit(line, controller) {
+    if (!line.startsWith("data:")) return;
+    let event;
+    try { event = JSON.parse(line.slice(5).trim()); } catch { return; }
+    if (event.error || event.candidates?.[0]?.finishReason === "MAX_TOKENS") {
+      throw new Error("Gemini stream incomplete");
     }
-  });
+    const text = (event.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
+    if (text) controller.enqueue(encoder.encode("data: " + JSON.stringify({choices:[{delta:{content:text}}]}) + "\n\n"));
+  }
+  return body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, {stream:true});
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) emit(line, controller);
+    },
+    flush(controller) {
+      buffer += decoder.decode();
+      if (buffer) emit(buffer, controller);
+      controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+    },
+  }));
 }
 
 function geminiContents(messages) {
@@ -2268,296 +2258,154 @@ body.systemPrompt =
       });
     }
 
-    messages.push(...recent);
+    // Keep the newest request (including images) and system instructions intact.
+    messages.push(...recentHistory(recent.slice(0, -1)), recent.at(-1));
 
     // ========================================
     // SELECTION DU FOURNISSEUR ET DU MODELE
     // ========================================
 
-    const mode = MODELS[body.mode] ? body.mode : "auto";
+    const mode = Object.prototype.hasOwnProperty.call(MODELS, body.mode) ? body.mode : "auto";
     const stream = body.stream !== false;
 
-    if (
-      body.provider !== undefined &&
-      !Object.prototype.hasOwnProperty.call(
-        AI_PROVIDERS,
-        body.provider
-      )
-    ) {
-      return json(
-        { error: "Fournisseur IA inconnu." },
-        400,
-        cors
-      );
+    if (body.provider !== undefined && !Object.prototype.hasOwnProperty.call(AI_PROVIDERS, body.provider)) {
+      return json({ error: "Fournisseur IA inconnu." }, 400, cors);
     }
 
+    // Preserve the existing default for legacy callers. The UI sends its
+    // selected provider explicitly, including Groq for automatic routing.
     const providerName = body.provider || "openrouter";
-
     const provider = AI_PROVIDERS[providerName];
-    let apiKey = providerName === "gemini" ? null : env[provider.keyName];
-    if (providerName === "gemini") {
-      try {
-        const { getActiveProviderCredential } = await import("./provider-management.js");
-        apiKey = await getActiveProviderCredential(env, auth.user.localId, "gemini");
-      } catch {
-        apiKey = null;
+    const requestedModel = body.model ?? undefined;
+    if (requestedModel !== undefined && (typeof requestedModel !== "string" || !provider.models.includes(requestedModel))) {
+      return json({ error: "Modèle non autorisé pour " + provider.label + "." }, 400, cors);
+    }
+    const selectedModel = requestedModel || (providerName === "openrouter" ? MODELS[mode][0] : provider.models[0]);
+    const hasImages = messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url"));
+
+    const keyCache = new Map();
+    async function keyFor(name) {
+      if (!keyCache.has(name)) {
+        let key = null;
+        if (name === "gemini") {
+          if (auth.user?.localId) {
+            try {
+              const { getActiveProviderCredential } = await import("./provider-management.js");
+              key = await getActiveProviderCredential(env, auth.user.localId, "gemini");
+            } catch {}
+          }
+        } else {
+          key = env[AI_PROVIDERS[name].keyName];
+        }
+        keyCache.set(name, key || null);
       }
+      return keyCache.get(name);
     }
 
-    if (!apiKey) {
-      return json(
-        {
-          error:
-            providerName === "gemini"
-              ? "Aucune clé Gemini active et testée dans AI HUB. Ajoutez-la dans Fournisseurs IA puis testez la connexion."
-              : "Clé API " + provider.label + " absente dans Cloudflare."
-        },
-        503,
-        cors
-      );
+    // Keep the explicit connection configuration error (no surprise use of a
+    // different provider if the selected key has never been configured).
+    if (!await keyFor(providerName)) {
+      return json({ error: "Clé API " + provider.label + " absente ou non testée dans AI HUB." }, 503, cors);
     }
 
-    const requestedModel = body.model;
-
-    if (
-      requestedModel !== undefined &&
-      (
-        typeof requestedModel !== "string" ||
-        !provider.models.includes(requestedModel)
-      )
-    ) {
-      return json(
-        {
-          error:
-            "Modèle non autorisé pour " +
-            provider.label + "."
-        },
-        400,
-        cors
-      );
+    const candidates = [{ name:providerName, model:selectedModel }];
+    if (!hasImages) {
+      if (providerName === "openrouter" && selectedModel !== DEFAULT_MODELS.openrouter) {
+        candidates.push({name:"openrouter", model:DEFAULT_MODELS.openrouter});
+      }
+      if (providerName !== "groq") candidates.push({name:"groq", model:DEFAULT_MODELS.groq});
+      else candidates.push({name:"openrouter", model:DEFAULT_MODELS.openrouter});
     }
+    // Preserve image capability: never send image parts to a text-only Groq
+    // model. Use an existing vision model when the selected Groq cannot help.
+    if (hasImages && providerName === "groq") {
+      candidates.push({name:"openrouter", model:MODELS.vision[0]});
+    }
+    const deadline = Date.now() + 45000;
+    const maxTokens = chatOutputBudget(mode, messages);
 
-    const selectedModel = requestedModel ||
-      (
-        providerName === "openrouter"
-          ? MODELS[mode][0]
-          : provider.models[0]
-      );
-
-        
-    
-    // Basculement automatique entre Groq et OpenRouter.
-
-    const fallbackName =
-      providerName === "groq" ? "openrouter" : "groq";
-
-    const fallbackProvider = AI_PROVIDERS[fallbackName];
-
-    const fallbackModel =
-      fallbackName === "openrouter"
-        ? DEFAULT_MODELS.openrouter
-        : DEFAULT_MODELS.groq;
-
-    const hasImages = messages.some((message) =>
-      Array.isArray(message.content) &&
-      message.content.some((part) => part.type === "image_url")
-    );
-
-    async function callProvider(name, model) {
+    async function callProvider(name, model, key, timeoutMs) {
       const target = AI_PROVIDERS[name];
-      let key = env[target.keyName];
-      if (name === "gemini") {
-        const { getActiveProviderCredential } = await import("./provider-management.js");
-        key = await getActiveProviderCredential(env, auth.user.localId, "gemini");
-      }
-
-      if (!key) {
-        throw new Error("Clé API " + target.label + " absente ou non testée dans AI HUB.");
-      }
-
+      let response;
       if (name === "gemini") {
         const mapped = geminiContents(messages);
         const endpoint = target.endpoint + "/" + model + (stream ? ":streamGenerateContent?alt=sse" : ":generateContent");
-        const response = await fetch(endpoint, {
+        response = await fetchChatResponse(endpoint, {
           method: "POST",
-          headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+          headers: {"x-goog-api-key":key, "Content-Type":"application/json"},
           body: JSON.stringify({
-            contents: mapped.contents,
-            ...(mapped.systemText ? { systemInstruction: { parts: [{ text: mapped.systemText }] } } : {}),
-            generationConfig: { maxOutputTokens: 8192 }
-          })
-        });
-        if (!response.ok) return response;
-        if (stream) return new Response(await geminiSseAsOpenAI(response.body), { status: 200, headers: { "Content-Type": "text/event-stream" } });
-        const data = await response.json();
+            contents:mapped.contents,
+            ...(mapped.systemText ? {systemInstruction:{parts:[{text:mapped.systemText}]}} : {}),
+            generationConfig:{maxOutputTokens:maxTokens},
+          }),
+        }, {stream, timeoutMs});
+        if (stream) return new Response(geminiSseAsOpenAI(response.body), {status:200, headers:{"Content-Type":"text/event-stream"}});
+        let data;
+        try { data = await response.json(); } catch { throw providerFailure(502, "INVALID_RESPONSE"); }
+        if (data.candidates?.[0]?.finishReason === "MAX_TOKENS") throw providerFailure(502, "OUTPUT_TRUNCATED");
         const text = (data.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("");
-        return new Response(JSON.stringify({ choices: [{ message: { role: "assistant", content: text } }] }), {
-          status: 200, headers: { "Content-Type": "application/json" }
-        });
+        if (!text.trim()) throw providerFailure(502,"EMPTY_RESPONSE");
+        return Response.json({choices:[{message:{role:"assistant",content:text}}]});
       }
 
-      const headers = {
-        Authorization: "Bearer " + key,
-        "Content-Type": "application/json"
-      };
-
-      if (name === "openrouter") {
-        headers["X-Title"] = "AI HUB";
+      // Only allow the built-in free OpenRouter IDs and fixed endpoints.
+      if (name === "openrouter" && model !== "openrouter/free" && !model.endsWith(":free")) {
+        throw providerFailure(402, "PAID_MODEL_BLOCKED");
       }
-
-      const payload = JSON.stringify({
-        model,
-        messages,
-        stream
-      });
-
-      // Les réponses complètes (non-streaming) sont bornées dans le temps,
-      // corps compris, afin de déclencher le fournisseur de secours si ça bloque.
-      if (stream) {
-        return fetch(target.endpoint, {
-          method: "POST",
-          headers,
-          body: payload
-        });
-      }
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 25000);
-
-      try {
-        const response = await fetch(target.endpoint, {
-          method: "POST",
-          headers,
-          body: payload,
-          signal: controller.signal
-        });
-        const responseText = await response.text();
-
-        return new Response(responseText, {
-          status: response.status,
-          statusText: response.statusText,
-          headers: response.headers
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
+      response = await fetchChatResponse(target.endpoint, {
+        method:"POST",
+        headers:{Authorization:"Bearer " + key, "Content-Type":"application/json", ...(name === "openrouter" ? {"X-Title":"AI HUB"} : {})},
+        body:JSON.stringify({model, messages, stream, max_tokens:maxTokens}),
+      }, {stream, timeoutMs});
+      if (stream) return response;
+      let data;
+      try { data = await response.json(); } catch { throw providerFailure(502,"INVALID_RESPONSE"); }
+      if (data.choices?.[0]?.finish_reason === "length") throw providerFailure(502,"OUTPUT_TRUNCATED");
+      if (typeof data.choices?.[0]?.message?.content !== "string" || !data.choices[0].message.content.trim()) throw providerFailure(502,"EMPTY_RESPONSE");
+      return Response.json(data);
     }
 
     let activeProvider = providerName;
     let activeModel = selectedModel;
     let upstream = null;
-    let primaryError = "";
-    let fallbackError = "";
     let failureStatus = 502;
-
-    try {
-      upstream = await callProvider(providerName, selectedModel);
-
-      if (!upstream.ok) {
-        failureStatus = upstream.status;
-        primaryError = await upstream.text();
-      }
-    } catch (error) {
-      primaryError = error.message || "Connexion au fournisseur principal impossible.";
-    }
-
-    const shouldFallback =
-      !upstream ||
-      // Un endpoint de modèle peut disparaître chez un fournisseur (404).
-      // Ne pas confondre ce statut amont avec une route AI HUB inexistante.
-      upstream.status === 404 ||
-      upstream.status === 408 ||
-      upstream.status === 429 ||
-      upstream.status >= 500;
-          if (shouldFallback && primaryError) {
-      console.error("[AI HUB] Échec du modèle principal :", {
-        provider: providerName,
-        model: selectedModel,
-        status: failureStatus,
-        error: primaryError.slice(0, 500)
-      });
-    }
-    // Si un modèle OpenRouter spécialisé échoue,
-    // essayer OpenRouter Free avant l'autre fournisseur.
-    if (
-      shouldFallback &&
-      providerName === "openrouter" &&
-      selectedModel !== DEFAULT_MODELS.openrouter &&
-      !hasImages
-    ) {
+    let failureCode = "PROVIDER_UNAVAILABLE";
+    let attempted = 0;
+    let fallbackAttempted = false;
+    const visited = new Set();
+    for (const candidate of candidates) {
+      if (Date.now() >= deadline || attempted >= 3) break;
+      const {name, model} = candidate;
+      const id = name + ":" + model;
+      if (visited.has(id)) continue;
+      visited.add(id);
+      if (hasImages && name === "groq") continue;
+      if (name !== providerName || model !== selectedModel) fallbackAttempted = true;
+      const key = await keyFor(name);
+      if (!key) continue;
       try {
-        upstream = await callProvider("openrouter", DEFAULT_MODELS.openrouter);
-
-        if (upstream.ok) {
-          activeModel = DEFAULT_MODELS.openrouter;
-        } else {
-          failureStatus = upstream.status;
-          fallbackError =
-            "Secours OpenRouter Free HTTP " +
-            upstream.status + " : " +
-            (await upstream.text()).slice(0, 300);
-        }
+        upstream = await withProviderHealth({db:env.DB,providerId:name,key,modelId:model,deadline,attemptMs:maxTokens > 2048 ? 25000 : 15000}, timeout => {
+          attempted++;
+          return callProvider(name, model, key, timeout);
+        });
+        activeProvider = name;
+        activeModel = model;
+        break;
       } catch (error) {
-        fallbackError =
-          error.message || "Connexion à OpenRouter Free impossible.";
-        upstream = null;
-      }
-    }
-    if (upstream && !upstream.ok && !shouldFallback) {
-      return json(
-        {
-          error: primaryError.slice(0, 500) ||
-            "Erreur " + provider.label + " HTTP " + upstream.status,
-          provider: providerName,
-          model: selectedModel,
-          status: upstream.status
-        },
-        502,
-        cors
-      );
-    }
-
-    if (shouldFallback && (!upstream || !upstream.ok)) {
-      if (hasImages && fallbackName === "groq") {
-        fallbackError = "Secours Groq ignoré pour une demande contenant des images.";
-      } else {
-        try {
-          upstream = await callProvider(fallbackName, fallbackModel);
-
-          if (upstream.ok) {
-            activeProvider = fallbackName;
-            activeModel = fallbackModel;
-          } else {
-            failureStatus = upstream.status;
-            fallbackError =
-              "Fournisseur de secours HTTP " +
-              upstream.status + " : " +
-              (await upstream.text()).slice(0, 300);
-          }
-        } catch (error) {
-          fallbackError =
-            error.message || "Connexion au fournisseur de secours impossible.";
-          upstream = null;
-        }
+        failureStatus = Number(error?.status) || 502;
+        failureCode = error?.providerCode || (error?.name === "TimeoutError" || error?.name === "AbortError" ? "TIMEOUT" : "NETWORK_ERROR");
+        console.warn("[AI HUB] chat provider failure", {provider:name,model,status:failureStatus,code:failureCode});
+        if (!(failureStatus === 404 || failureStatus === 408 || failureStatus === 429 || failureStatus >= 500)) break;
       }
     }
 
-    if (!upstream || !upstream.ok) {
-      return json(
-        {
-          error:
-            (primaryError || "Erreur du fournisseur principal.") +
-            (fallbackError ? " | " + fallbackError : ""),
-          provider: providerName,
-          model: selectedModel,
-          fallbackAttempted: shouldFallback,
-          status: failureStatus
-        },
-        502,
-        cors
-      );
+    if (!upstream) {
+      return json({
+        error: failureCode === "COOLDOWN" ? "Fournisseurs temporairement limités. Réessayez après le délai de reprise." : "Aucune réponse IA complète disponible (" + failureCode + ").",
+        code:failureCode, provider:providerName, model:selectedModel,
+        fallbackAttempted, status:failureStatus,
+      }, 502, cors);
     }
-      
 
     return new Response(upstream.body, {
       status: 200,
