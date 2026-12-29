@@ -417,3 +417,12 @@ test("truncated fallback is still rejected and described explicitly in the error
   assert.match(result.error,/openai\/gpt-oss-20b : HTTP 502 — OUTPUT_TRUNCATED/);
   assert.ok(!result.content);
 });
+
+test("compact video generation preserves reasoning headroom and caps the native output without changing final verification",()=>{
+  const prompt="Tu exécutes une étape ANGUS.\nPRODUCTION VIDÉO COURTE — LIVRABLE COMPACT\nScript et storyboard.";
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"cloudflare"}),2500);
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"openrouter"}),2500);
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"gemini"}),4096);
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"groq"}),4096);
+  assert.equal(angusOutputBudget("conversation",prompt+"\nRÉVISION FINALE AUTONOME",{provider:"cloudflare"}),4096);
+});

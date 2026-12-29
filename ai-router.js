@@ -106,7 +106,7 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
     fallbackTimeoutMs:complex ? 22000 : 15000,
     attemptTimeoutMs(current, isPrimary) {
       if (extendedGemini && current.provider === "gemini") return 45000;
-      if (current.provider === "cloudflare") return complex ? 22000 : 15000;
+      if (current.provider === "cloudflare") return complex ? 28000 : 15000;
       return isPrimary ? this.primaryTimeoutMs : this.fallbackTimeoutMs;
     },
     fallbacks(error) {
@@ -121,12 +121,18 @@ export function angusPolicy({primary, hasImages = false, complex = false, hasOpe
         ? [...generic, ...gemini, ...cloudflare, ...secondary, ...specialist]
         : [...generic, ...gemini, ...cloudflare, ...specialist.slice(0,1), ...secondary, ...specialist.slice(1)];
     },
-    reserveMs(current, pending) {
+    reserveMs(current, pending, remainingMs=58000) {
       // If Cloudflare is available, keep a separate window for the fourth pool.
       // Without it preserve the existing Gemini reservation and maximum.
       const nativePending=pending.some(item=>item.provider==="cloudflare"&&current.provider!=="cloudflare");
       if (pending.some(item => item.provider === "gemini")) return nativePending?(extendedGemini?28000:18000):(extendedGemini ? 25000 : 17000);
-      if(nativePending) return complex?10000:8000;
+      if(nativePending) {
+        // When Gemini and Workers AI are the only remaining independent pools,
+        // split the actual remaining window instead of starving the last one.
+        return current.provider==="gemini"
+          ? Math.floor(Math.min(complex?28000:15000,Math.max(0,remainingMs)/2))
+          : complex?10000:8000;
+      }
       // Preserve time for Groq 20b when quota on 120b made it a candidate.
       return current.provider === "openrouter" && pending.some(item => item.provider === "groq" && item.model === ANGUS_PROVIDERS.groq.quotaFallbackModel) ? 12000 : 0;
     },
@@ -169,7 +175,7 @@ export async function routeAI({policy, credentials, db, execute}) {
       }
       if (!key) throw Object.assign(providerFailure(503,"CREDENTIAL_UNAVAILABLE"),{skipped:true});
       const future = isPrimary && policy.plannedFallbacks ? policy.plannedFallbacks : pending;
-      const reserve = policy.reserveMs?.(current, future.filter(item => credentialFor(item.provider) && !denied.has(item.provider))) || 0;
+      const reserve = policy.reserveMs?.(current, future.filter(item => credentialFor(item.provider) && !denied.has(item.provider)),deadline-Date.now()) || 0;
       const cap = policy.attemptTimeoutMs?.(current,isPrimary) ?? (isPrimary ? policy.primaryTimeoutMs : policy.fallbackTimeoutMs);
       const attemptMs = Math.min(cap, deadline - Date.now() - reserve);
       if (attemptMs < 1000) throw Object.assign(providerFailure(408,"DEADLINE_EXCEEDED"),{skipped:true});

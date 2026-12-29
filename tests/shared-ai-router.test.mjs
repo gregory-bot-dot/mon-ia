@@ -170,6 +170,28 @@ test("ANGUS reserves a fourth distinct provider some execution time within 58s",
     return "OK";
   }});
   assert.equal(result.ok,true);
-  assert.deepEqual(calls,[["groq",18000],["openrouter",12000],["gemini",18000],["cloudflare",10000]]);
+  assert.deepEqual(calls,[["groq",18000],["openrouter",12000],["gemini",14000],["cloudflare",14000]]);
   assert.equal(now-100000,58000);
+});
+
+test("after Groq and OpenRouter cooldowns Gemini and Cloudflare get comparable useful windows",async t=>{
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const credentials={groq:"g",openrouter:"o",gemini:"gem",cloudflare:"cf"};
+  const db={prepare(sql){return {bind(provider){return {
+    first:async()=>({until_ms:["groq","openrouter"].includes(provider)?now+60000:0}),
+    run:async()=>({success:true}),
+  };}};}};
+  const policy=angusPolicy({primary:{provider:"groq",model:"openai/gpt-oss-120b"},hasOpenRouter:true,hasGemini:true,hasWorkersAI:true,complex:true});
+  const calls=[];
+  const result=await routeAI({policy,credentials,db,execute:async c=>{
+    calls.push([c.provider,c.timeoutMs]);
+    if(c.provider==="gemini"){now+=c.timeoutMs;throw new DOMException("timeout","TimeoutError");}
+    assert.ok(c.timeoutMs>=27000);return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.deepEqual(result.attempts.slice(0,2).map(a=>[a.provider,a.code,a.skipped]),[["groq","COOLDOWN",true],["openrouter","COOLDOWN",true]]);
+  assert.equal(result.actualAttempts,2);
+  assert.deepEqual(calls.map(c=>c[0]),["gemini","cloudflare"]);
+  assert.ok(calls[0][1]>=28000&&calls[0][1]<=30000);
 });

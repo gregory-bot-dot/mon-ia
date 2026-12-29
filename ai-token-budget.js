@@ -36,6 +36,12 @@ export function angusOutputBudget(mode, prompt, candidate) {
     return 1200;
   }
   if (typeof prompt === "string" && /RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(prompt)) return 4096;
+  // Only for ANGUS' compact short-video creation contract. Gemini and the
+  // reasoning-heavy Groq models keep headroom; native generation is bounded.
+  if (mode==="conversation" && typeof prompt==="string" && prompt.includes("PRODUCTION VIDÉO COURTE — LIVRABLE COMPACT")) {
+    if(candidate?.provider==="gemini"||candidate?.provider==="groq") return 4096;
+    return 2500;
+  }
   if (typeof prompt === "string" && prompt.length <= 280 && !/code|script|rapport|dossier|complet|rédige|analyse|explique/i.test(prompt)) return 1024;
   return typeof prompt === "string" && (prompt.length > 2000 || /code|script|rapport|dossier|complet|storyboard/i.test(prompt)) ? 4096 : 2048;
 }
