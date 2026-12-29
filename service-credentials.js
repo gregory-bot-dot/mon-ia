@@ -36,7 +36,7 @@ async function ensureCredentialSchema(env) {
   await env.DB.prepare(`CREATE INDEX IF NOT EXISTS idx_ai_service_credentials_owner
     ON ai_service_credentials(owner_user_id, service_id, status)`).run();
 }
-async function decrypt(value, secret) {
+export async function decryptServiceCredential(value, secret) {
   const [iv, data] = String(value || "").split(":");
   if (!iv || !data || !secret || secret.length < 32) throw new Error("credential_unavailable");
   const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(secret));
@@ -90,7 +90,7 @@ export async function handleServiceCredentialManagement(request, env, auth, cors
       const row = await env.DB.prepare("SELECT id,encrypted_api_key,encryption_version FROM ai_service_credentials WHERE service_id='tavily' AND owner_user_id=?")
         .bind(userId).first();
       if (!row) return reply({ error: "Ajoute d'abord ta clé Tavily." }, 404, cors);
-      const key = await decrypt(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
+      const key = await decryptServiceCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
       let upstream;
