@@ -3,7 +3,7 @@
 // Auth Firebase + Proxy IA multi-fournisseurs + sauvegarde KV
 // GitHub : lecture, écriture simple et commit multi-fichiers
 
-const API_URL = "https://openrouter.ai/api/v1/chat/completions";
+import { CHAT_MODES as MODELS, CHAT_PROVIDERS as AI_PROVIDERS, DEFAULT_MODELS } from "./provider-catalog.js";
 
 const FIREBASE_LOOKUP =
   "https://identitytoolkit.googleapis.com/v1/accounts:lookup";
@@ -15,70 +15,6 @@ const SYSTEM_PROMPT =
 
 const MAX_MESSAGES = 20;
 const MAX_BODY_SIZE = 8_000_000;
-
-const MODELS = {
-  auto: ["openrouter/free"],
-  nemotron: [
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
-    "openrouter/free"
-  ],
-  gemma: [
-    "google/gemma-4-26b-a4b-it:free",
-    "openrouter/free"
-  ],
-  ernie: [
-    "baidu/ernie-5.5-flash-preview:free",
-    "openrouter/free"
-  ],
-  code: [
-    "particle-ai/particle-1:free",
-    "openrouter/free"
-  ],
-  vision: [
-    "nvidia/nemotron-3.5-super-vl:free",
-    "google/gemma-4-26b-a4b-it:free",
-    "openrouter/free"
-  ]
-};
-
-// ========================================
-// FOURNISSEURS IA — MODE GRATUIT UNIQUEMENT
-// ========================================
-
-const AI_PROVIDERS = {
-  groq: {
-    label: "Groq",
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    keyName: "GROQ_API_KEY",
-    models: [
-      "openai/gpt-oss-120b",
-      "openai/gpt-oss-20b"
-    ]
-  },
-
-  gemini: {
-    label: "Gemini",
-    endpoint: "https://generativelanguage.googleapis.com/v1beta/models",
-    models: [
-      "gemini-helium",
-      "gemini-4-hydrogen"
-    ]
-  },
-
-  openrouter: {
-    label: "OpenRouter",
-    endpoint: API_URL,
-    keyName: "Ai-Hub",
-    models: [
-      "openrouter/free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "google/gemma-4-26b-a4b-it:free",
-      "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free",
-      "nvidia/nemotron-3.5-super-vl:free"
-    ]
-  }
-};
 
 async function geminiSseAsOpenAI(body) {
   const reader = body.getReader();
@@ -2353,8 +2289,8 @@ body.systemPrompt =
 
     const fallbackModel =
       fallbackName === "openrouter"
-        ? "openrouter/free"
-        : "openai/gpt-oss-120b";
+        ? DEFAULT_MODELS.openrouter
+        : DEFAULT_MODELS.groq;
 
     const hasImages = messages.some((message) =>
       Array.isArray(message.content) &&
@@ -2477,14 +2413,14 @@ body.systemPrompt =
     if (
       shouldFallback &&
       providerName === "openrouter" &&
-      selectedModel !== "openrouter/free" &&
+      selectedModel !== DEFAULT_MODELS.openrouter &&
       !hasImages
     ) {
       try {
-        upstream = await callProvider("openrouter", "openrouter/free");
+        upstream = await callProvider("openrouter", DEFAULT_MODELS.openrouter);
 
         if (upstream.ok) {
-          activeModel = "openrouter/free";
+          activeModel = DEFAULT_MODELS.openrouter;
         } else {
           failureStatus = upstream.status;
           fallbackError =

@@ -3,23 +3,7 @@
 // déjà vérifiée par son API. Les clés des fournisseurs restent dans AI HUB.
 import { getActiveApplicationProviderCredential } from "./provider-management.js";
 
-const PROVIDERS = {
-  groq: {
-    endpoint: "https://api.groq.com/openai/v1/chat/completions",
-    model: "openai/gpt-oss-120b",
-  },
-  openrouter: {
-    endpoint: "https://openrouter.ai/api/v1/chat/completions",
-    model: "openrouter/free",
-    fallbackModels: [
-      "google/gemma-4-26b-a4b-it:free",
-      "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "baidu/ernie-5.5-flash-preview:free",
-      "particle-ai/particle-1:free",
-    ],
-    visionModel: "nvidia/nemotron-3.5-super-vl:free",
-  },
-};
+import { ANGUS_PROVIDERS as PROVIDERS } from "./provider-catalog.js";
 
 function eligibleForFallback(error) {
   if (error instanceof TypeError || error?.name === "TimeoutError" || error?.name === "AbortError") return true;

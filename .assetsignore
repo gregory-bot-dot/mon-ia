@@ -8,3 +8,5 @@ docs/
 migrations/
 .git/
 .wrangler/
+provider-catalog.js
+tests/
