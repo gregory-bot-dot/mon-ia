@@ -1115,7 +1115,40 @@ export default {
             partial: true
           }, 200, cors);
         } catch (error) {
-          return json({error: "TikWM : " + primaryError + " ; TikTok oEmbed : " + String(error.message || "indisponible")}, 502, cors);
+          const embedError = String(error.message || "indisponible");
+          try {
+            let target = new URL(videoUrl);
+            let page;
+            for (let hop = 0; hop < 4; hop++) {
+              if (target.protocol !== "https:" || !["tiktok.com","www.tiktok.com","vm.tiktok.com","vt.tiktok.com","m.tiktok.com"].includes(target.hostname)) throw new Error("Redirection non autorisée");
+              page = await fetch(target.href, {redirect:"manual",headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0"},signal:AbortSignal.timeout(3000)});
+              if (page.status < 300 || page.status >= 400) break;
+              const location = page.headers.get("location");
+              if (!location) throw new Error("Redirection vide");
+              target = new URL(location,target);
+            }
+            if (!page.ok) throw new Error("HTTP " + page.status);
+            const html = await page.text();
+            let caption = "";
+            const script = html.match(/<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i);
+            if (script) {
+              try {
+                const item = JSON.parse(script[1])?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
+                if (typeof item?.desc === "string") caption = item.desc.trim();
+              } catch {}
+            }
+            if (!caption) {
+              for (const tag of html.match(/<meta\b[^>]*>/gi) || []) {
+                if (!/\bproperty=["']og:description["']/i.test(tag)) continue;
+                const value = tag.match(/\bcontent=(["'])(.*?)\1/i);
+                if (value) caption = value[2].replace(/&quot;/g,'"').replace(/&#39;/g,"'").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&amp;/g,"&").trim();
+              }
+            }
+            if (!caption || /^(TikTok|Watch videos on TikTok)$/i.test(caption)) throw new Error("Aucune légende publique");
+            return json({title:caption,caption,author:"",cover_url:"",video_url:"",audio_url:"",source:"tiktok-public-page",partial:true},200,cors);
+          } catch (pageError) {
+            return json({error:"TikWM : " + primaryError + " ; TikTok oEmbed : " + embedError + " ; Page publique : " + String(pageError.message || "indisponible")},502,cors);
+          }
         }
       } catch (error) {
         return json(
