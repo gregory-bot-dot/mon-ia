@@ -265,22 +265,35 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
       ? [PROVIDERS.openrouter.visionModel]
       : [PROVIDERS.openrouter.model, ...PROVIDERS.openrouter.fallbackModels];
     let fallbackError = null;
-    let attemptedFallbackModel = fallbackModels[0];
+    const fallbackAttempts = [];
     for (const fallbackModel of fallbackModels) {
-      attemptedFallbackModel = fallbackModel;
       try {
         content = await callProvider(fallbackId, keys[fallbackId], messages, input.mode, 25000, fallbackModel);
         usedModel = fallbackModel;
+        fallbackAttempts.push({ model: fallbackModel, status: 200, success: true });
         fallbackError = null;
         break;
       } catch (candidateError) {
         fallbackError = candidateError;
+        fallbackAttempts.push({
+          model: fallbackModel,
+          status: Number(candidateError?.status) || 0,
+          code: String(candidateError?.providerCode || ""),
+          message: String(candidateError?.providerMessage || candidateError?.message || "").slice(0, 240),
+          success: false,
+        });
         if (Number(candidateError?.status) === 401 || Number(candidateError?.status) === 403) break;
       }
     }
+    console.info("[AI_HUB_ANGUS_AI] fallback model attempts", {
+      primaryProvider: primaryId,
+      primaryStatus: Number(error?.status) || 0,
+      attempts: fallbackAttempts,
+      selectedModel: usedModel !== PROVIDERS[primaryId].model ? usedModel : null,
+    });
     if (fallbackError) {
       const primaryDiagnostic = { provider: primaryId, model: PROVIDERS[primaryId].model, status: Number(error?.status) || 0, code: String(error?.providerCode || ""), message: String(error?.providerMessage || "") };
-      const fallbackDiagnostic = { provider: fallbackId, model: attemptedFallbackModel, status: Number(fallbackError?.status) || 0, code: String(fallbackError?.providerCode || ""), message: String(fallbackError?.providerMessage || "") };
+      const fallbackDiagnostic = { provider: fallbackId, attempts: fallbackAttempts };
       console.error("[AI_HUB_ANGUS_AI] provider chain failed", { primary: primaryDiagnostic, fallback: fallbackDiagnostic });
       return new Response(JSON.stringify({ error: "Le fournisseur principal et les modèles gratuits de secours ont échoué.", code: "AI_PROVIDER_FALLBACK_FAILED", provider: primaryId, fallback: fallbackId, primaryDiagnostic, fallbackDiagnostic }), {
         status: 502,
