@@ -1,3 +1,4 @@
+import {readToolBody,toolError,extractPublicPages,convertDocument} from "./service-tools.js";
 // Server-to-server access for services explicitly granted to ANGUS.
 function out(data,status=200,cors={}) {
   return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
@@ -72,7 +73,7 @@ export async function handleApplicationServiceAccess(request,env,cors) {
   }
   if(request.method!=="POST" || url.pathname!==base+"/execute") return out({error:"Méthode non autorisée."},405,cors);
   let body;
-  try { body=await request.json(); } catch { return out({error:"JSON invalide."},400,cors); }
+  try { body=await readToolBody(request); } catch(error) { return toolError(error,cors); }
   const serviceId=typeof body.service_id==="string"?body.service_id.slice(0,200):"";
   if(!serviceId) return out({error:"Identifiant du service manquant."},400,cors);
   let service;
@@ -102,7 +103,13 @@ export async function handleApplicationServiceAccess(request,env,cors) {
       return out({success:true,service:"zippopotamus",country:data.country||null,places:Array.isArray(data.places)?data.places.slice(0,10).map(p=>({place_name:p["place name"],state:p.state,state_abbreviation:p["state abbreviation"],latitude:p.latitude,longitude:p.longitude})):[]},200,cors);
     } catch { return out({error:"Appel Zippopotamus impossible."},502,cors); }
   }
+  if(service.source==="builtin" && service.external_id==="cloudflare-document") {
+    if(body.action!=="convert")return out({error:"Action non prise en charge."},400,cors);
+    try{return out(await convertDocument(env,body),200,cors);}catch(error){return toolError(error,cors);}
+  }
   if(service.source==="builtin" && service.external_id==="tavily") {
+    if(body.action==="extract"){try{return out(await extractPublicPages(body),200,cors);}catch(error){return toolError(error,cors);}}
+    if(body.action!==undefined&&body.action!=="search")return out({error:"Action non prise en charge."},400,cors);
     const query=typeof body.query==="string"?body.query.trim().slice(0,500):"";
     if(!query) return out({error:"Requête de recherche manquante."},400,cors);
     try {

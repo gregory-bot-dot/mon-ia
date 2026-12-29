@@ -26,3 +26,5 @@ ai-token-budget.js
 ai-router.js
 free-provider-discovery.js
 workers-ai-provider.js
+
+service-tools.js

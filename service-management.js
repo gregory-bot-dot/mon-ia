@@ -1,3 +1,4 @@
+import {handleOwnerTools} from "./service-tools.js";
 // AI HUB — découverte et registre des services API non-IA.
 function out(data,status=200,cors={}) {
   return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
@@ -6,6 +7,8 @@ function safeText(value,max=500) { return String(value??"").trim().slice(0,max);
 export async function handleServiceManagement(request,env,auth,cors) {
   const url=new URL(request.url);
   if (!url.pathname.startsWith("/api/v1/services")) return null;
+  const toolResponse=await handleOwnerTools(request,env,auth,cors);
+  if(toolResponse)return toolResponse;
   const userId=auth?.user?.localId;
   if (!userId) return out({error:"Session utilisateur invalide."},401,cors);
   if (!env.DB) return out({error:"Base D1 indisponible."},503,cors);
