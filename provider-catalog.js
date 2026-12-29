@@ -78,6 +78,7 @@ export const ANGUS_PROVIDERS = Object.freeze({
   groq: Object.freeze({
     endpoint: PROVIDER_CATALOG.groq.endpoint,
     model: GROQ.main,
+    quotaFallbackModel: GROQ.test,
   }),
   openrouter: Object.freeze({
     endpoint: PROVIDER_CATALOG.openrouter.endpoint,

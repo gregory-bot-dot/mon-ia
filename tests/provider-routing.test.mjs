@@ -151,3 +151,30 @@ test("401 fournisseur : pas de basculement non autorisé", async t => {
   assert.equal((await result.json()).status, 401);
   assert.deepEqual(calls, ["openrouter/free"]);
 });
+
+test("quota 120b et secours OpenRouter indisponibles : Groq 20b reprend sans nouvelle mission", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    const model = JSON.parse(opts.body).model;
+    calls.push(model);
+    if (model === "openai/gpt-oss-20b") return response("Script");
+    return Response.json({ error: { code: "rate_limit", message: "quota" } }, { status: model === "openai/gpt-oss-120b" ? 429 : 404 });
+  });
+  const result = await worker.fetch(angusRequest(), mockEnv());
+  assert.equal(result.status, 200);
+  const data = await result.json();
+  assert.equal(data.model,"openai/gpt-oss-20b");
+  assert.equal(data.fallbackUsed,true);
+  assert.equal(calls[0],"openai/gpt-oss-120b");
+  assert.equal(calls[1],"openrouter/free");
+  assert.equal(calls.at(-1),"openai/gpt-oss-20b");
+});
+test("échec global : les statuts OpenRouter et Groq 20b sont visibles avant la longue erreur primaire", async t => {
+  t.mock.method(globalThis, "fetch", async (url, opts) => Response.json({error:{code:"quota",message:"x".repeat(240)}}, {status: String(url).includes("groq") ? 429 : 404}));
+  const result=await worker.fetch(angusRequest(),mockEnv());
+  assert.equal(result.status,502);
+  const data=await result.json();
+  assert.match(data.error,/openrouter\/free : HTTP 404/);
+  assert.match(data.error,/openai\/gpt-oss-20b : HTTP 429/);
+  assert.equal(data.fallbackDiagnostic.attempts.at(-1).model,"openai/gpt-oss-20b");
+});
