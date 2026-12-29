@@ -2397,6 +2397,9 @@ body.systemPrompt =
 
     const shouldFallback =
       !upstream ||
+      // Un endpoint de modèle peut disparaître chez un fournisseur (404).
+      // Ne pas confondre ce statut amont avec une route AI HUB inexistante.
+      upstream.status === 404 ||
       upstream.status === 408 ||
       upstream.status === 429 ||
       upstream.status >= 500;

@@ -98,3 +98,56 @@ test("une signature ANGUS invalide ne déclenche aucun appel fournisseur", async
   assert.equal(result.status, 401);
   assert.equal(mock.mock.callCount(), 0);
 });
+
+test("404 d'un modèle OpenRouter spécialisé : essai du modèle libre générique, puis Groq", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).startsWith("https://identitytoolkit.googleapis.com/")) {
+      return Response.json({ users: [{ localId: "mock-user" }] });
+    }
+    const model = JSON.parse(options.body).model;
+    calls.push([String(url), model]);
+    if (calls.length <= 2) return Response.json({ error: { message: "Provider returned error", code: 404 } }, { status: 404 });
+    return response("OK");
+  });
+  const result = await worker.fetch(chatRequest({
+    provider: "openrouter", model: "nvidia/nemotron-3-ultra-550b-a55b:free",
+  }), { FIREBASE_API_KEY: "mock", GROQ_API_KEY: "mock-groq", "Ai-Hub": "mock-openrouter" });
+  assert.equal(result.status, 200);
+  assert.equal(result.headers.get("X-AI-HUB-Provider"), "groq");
+  assert.equal(result.headers.get("X-AI-HUB-Fallback"), "true");
+  assert.deepEqual(calls, [
+    [PROVIDER_CATALOG.openrouter.endpoint, "nvidia/nemotron-3-ultra-550b-a55b:free"],
+    [PROVIDER_CATALOG.openrouter.endpoint, "openrouter/free"],
+    [PROVIDER_CATALOG.groq.endpoint, "openai/gpt-oss-120b"],
+  ]);
+});
+
+test("404 OpenRouter générique : basculement direct vers Groq", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).startsWith("https://identitytoolkit.googleapis.com/")) return Response.json({ users: [{ localId: "mock-user" }] });
+    calls.push(JSON.parse(options.body).model);
+    return calls.length === 1 ? Response.json({ error: { code: 404 } }, { status: 404 }) : response("OK");
+  });
+  const result = await worker.fetch(chatRequest({ provider: "openrouter", model: "openrouter/free" }), {
+    FIREBASE_API_KEY: "mock", GROQ_API_KEY: "mock-groq", "Ai-Hub": "mock-openrouter",
+  });
+  assert.equal(result.status, 200);
+  assert.deepEqual(calls, ["openrouter/free", "openai/gpt-oss-120b"]);
+});
+
+test("401 fournisseur : pas de basculement non autorisé", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).startsWith("https://identitytoolkit.googleapis.com/")) return Response.json({ users: [{ localId: "mock-user" }] });
+    calls.push(JSON.parse(options.body).model);
+    return new Response("Unauthorized", { status: 401 });
+  });
+  const result = await worker.fetch(chatRequest({ provider: "openrouter", model: "openrouter/free" }), {
+    FIREBASE_API_KEY: "mock", GROQ_API_KEY: "mock-groq", "Ai-Hub": "mock-openrouter",
+  });
+  assert.equal(result.status, 502);
+  assert.equal((await result.json()).status, 401);
+  assert.deepEqual(calls, ["openrouter/free"]);
+});

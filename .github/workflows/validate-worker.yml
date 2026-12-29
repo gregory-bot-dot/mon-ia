@@ -3,7 +3,9 @@ name: AI HUB — Validation sans déploiement
 on:
   push:
     branches:
-      - refactor/ai-hub-provider-catalog
+      - main
+      - 'refactor/**'
+      - 'fix/**'
   workflow_dispatch:
 
 permissions:
