@@ -18,14 +18,32 @@ test("router and adapter reject paid OpenRouter models and unknown callers befor
   assert.equal(mock.mock.callCount(),0);
 });
 
-test("Gemini credential cannot expand ANGUS provider permissions",async t=>{
+test("Gemini requires an authorized credential and only its tested text model is allowed",async t=>{
   const mock=t.mock.method(globalThis,"fetch",async()=>assert.fail("no upstream call"));
   const primary={provider:"gemini",model:"gemini-helium"};
-  const result=await routeAI({policy:angusPolicy({primary}),credentials:{gemini:"test"},execute:()=>assert.fail("Gemini denied")});
+  const result=await routeAI({policy:angusPolicy({primary}),credentials:{},execute:()=>assert.fail("Gemini denied")});
   assert.equal(result.ok,false);
   assert.equal(result.actualAttempts,0);
-  await assert.rejects(completeProvider({...primary,profile:"angus",key:"test",messages:[]}),e=>e.status===402);
+  assert.equal(modelAllowed("angus","gemini","gemini-4-hydrogen"),false);
+  assert.equal(supportsImages("angus","gemini","gemini-helium"),false);
+  await assert.rejects(completeProvider({...primary,model:"gemini-4-hydrogen",profile:"angus",key:"test",messages:[]}),e=>e.status===402);
   assert.equal(mock.mock.callCount(),0);
+});
+
+test("Gemini is tried before further models when Groq and OpenRouter fail",async()=>{
+  const models=[];
+  const primary={provider:"groq",model:"openai/gpt-oss-120b"};
+  const policy=angusPolicy({primary,hasOpenRouter:true,hasGemini:true,complex:true});
+  assert.equal(policy.reserveMs({provider:"openrouter"},[{provider:"gemini"}]),17000);
+  const result=await routeAI({policy,credentials:{groq:"g",openrouter:"o",gemini:"gmi"},execute:async c=>{
+    models.push(c.model);
+    if(c.provider!=="gemini") throw providerFailure(429,"HTTP_429");
+    assert.equal(c.key,"gmi");
+    return "OK";
+  }});
+  assert.equal(result.ok,true);
+  assert.equal(result.selected.provider,"gemini");
+  assert.deepEqual(models,[primary.model,"openrouter/free","gemini-helium"]);
 });
 
 test("secondary auth error blocks that provider but a separately authorized Groq 20b may run",async()=>{

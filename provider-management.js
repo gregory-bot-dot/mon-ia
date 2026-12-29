@@ -1,5 +1,6 @@
 // Gestionnaire central AI HUB : catalogue autorisé et clés chiffrées côté Worker.
-import { PROVIDER_CATALOG as CATALOG } from "./provider-catalog.js";
+import { PROVIDER_CATALOG as CATALOG, ANGUS_PROVIDERS } from "./provider-catalog.js";
+const GEMINI_GRANT_MODEL = "gemini:" + ANGUS_PROVIDERS.gemini.model;
 function reply(data, status, cors) {
   return new Response(JSON.stringify(data), { status, headers: {
     "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors
@@ -70,7 +71,7 @@ export async function handleProviderManagement(request, env, auth, cors) {
       const [providers, models, credentials] = await Promise.all([
         env.DB.prepare("SELECT id,name,status,endpoint,protocol FROM ai_providers ORDER BY name").all(),
         env.DB.prepare("SELECT id,provider_id,model_id,name,capabilities_json,supports_generation,supports_vision,supports_tools,cost_tier,status FROM ai_provider_models ORDER BY name").all(),
-        env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(userId).all()
+        env.DB.prepare("SELECT c.id,c.provider_id,c.display_name,c.key_last4,c.status,c.last_tested_at,c.last_test_status,EXISTS(SELECT 1 FROM ai_application_grants g WHERE g.app_id='angus' AND g.credential_id=c.id AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1 AND g.allow_paid=0 AND (c.provider_id<>'gemini' OR g.model_id=?) ) AS angus_granted FROM ai_provider_credentials c WHERE c.owner_user_id=? ORDER BY c.created_at DESC").bind(GEMINI_GRANT_MODEL,userId).all()
       ]);
       let runtimeGranted = new Set();
       try {
@@ -181,24 +182,31 @@ export async function handleProviderManagement(request, env, auth, cors) {
     const credentialId = angusGrantMatch[1];
     try {
       const credential = await env.DB.prepare(
-        "SELECT id,status,last_test_status FROM ai_provider_credentials WHERE id=? AND owner_user_id=?"
+        "SELECT id,provider_id,status,last_test_status FROM ai_provider_credentials WHERE id=? AND owner_user_id=?"
       ).bind(credentialId, userId).first();
       if (!credential) return reply({ error: "Connexion introuvable." }, 404, cors);
       if (request.method === "POST") {
         if (credential.status !== "active" || credential.last_test_status !== "success") {
           return reply({ error: "Testez et activez d'abord cette connexion." }, 409, cors);
         }
+        if (!Object.hasOwn(ANGUS_PROVIDERS,credential.provider_id)) return reply({error:"Fournisseur non autorisé pour ANGUS."},400,cors);
+        const gemini = credential.provider_id === "gemini";
+        if (gemini) {
+          const body = await request.json().catch(()=>null);
+          if (body?.freeTierConfirmed !== true) return reply({error:"Confirmez le niveau gratuit Google, sans facturation Cloud active, avant d'autoriser ANGUS."},400,cors);
+        }
+        const modelId = gemini ? GEMINI_GRANT_MODEL : null;
         const existing = await env.DB.prepare(
-          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 LIMIT 1"
-        ).bind(credentialId, userId).first();
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 AND allow_paid=0 AND (model_id IS ? OR ? IS NULL) LIMIT 1"
+        ).bind(credentialId, userId, modelId, modelId).first();
         if (!existing) {
           await env.DB.prepare(
-            "INSERT INTO ai_application_grants (id,app_id,credential_id,owner_user_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
-          ).bind(crypto.randomUUID(), credentialId, userId).run();
+            "INSERT INTO ai_application_grants (id,app_id,credential_id,owner_user_id,model_id,allow_generation,allow_paid,created_at,updated_at) VALUES (?, 'angus', ?, ?, ?, 1, 0, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)"
+          ).bind(crypto.randomUUID(), credentialId, userId, modelId).run();
         }
         const savedGrant = await env.DB.prepare(
-          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 AND allow_paid=0 LIMIT 1"
-        ).bind(credentialId, userId).first();
+          "SELECT id FROM ai_application_grants WHERE app_id='angus' AND credential_id=? AND owner_user_id=? AND allow_generation=1 AND allow_paid=0 AND (model_id IS ? OR ? IS NULL) LIMIT 1"
+        ).bind(credentialId, userId, modelId, modelId).first();
         if (!savedGrant) {
           return reply({ error: "L’autorisation ANGUS n’a pas été conservée dans la base.", code: "APPLICATION_GRANT_NOT_PERSISTED" }, 500, cors);
         }
@@ -256,15 +264,17 @@ export async function getActiveProviderCredential(env, userId, providerId) {
 // ANGUS n'utilise que les connexions explicitement autorisées à l'application.
 // Le lien app/credential évite de dépendre d'un UID Firebase partagé entre projets.
 export async function getActiveApplicationProviderCredential(env, appId, providerId) {
-  if (!env.DB || appId !== "angus" || !["groq", "openrouter"].includes(providerId)) return null;
+  if (!env.DB || appId !== "angus" || !Object.hasOwn(ANGUS_PROVIDERS,providerId)) return null;
+  if (providerId !== "gemini") {
   const runtimeGrant = await env.DB.prepare(
     "SELECT enabled FROM ai_runtime_application_grants WHERE app_id=? AND provider_id=?"
   ).bind(appId, providerId).first();
   const runtimeKey = env[providerId.toUpperCase() + "_API_KEY"];
   if (Number(runtimeGrant?.enabled) === 1 && runtimeKey) return runtimeKey;
+  }
   const row = await env.DB.prepare(
-    "SELECT c.encrypted_api_key,c.encryption_version FROM ai_application_grants g JOIN ai_provider_credentials c ON c.id=g.credential_id WHERE g.app_id=? AND g.allow_generation=1 AND g.allow_paid=0 AND c.provider_id=? AND c.status='active' AND c.last_test_status='success' ORDER BY c.updated_at DESC LIMIT 1"
-  ).bind(appId, providerId).first();
+    "SELECT c.encrypted_api_key,c.encryption_version FROM ai_application_grants g JOIN ai_provider_credentials c ON c.id=g.credential_id WHERE g.app_id=? AND g.owner_user_id=c.owner_user_id AND g.allow_generation=1 AND g.allow_paid=0 AND c.provider_id=? AND (c.provider_id<>'gemini' OR g.model_id=?) AND c.status='active' AND c.last_test_status='success' ORDER BY c.updated_at DESC LIMIT 1"
+  ).bind(appId, providerId, GEMINI_GRANT_MODEL).first();
   if (!row || Number(row.encryption_version) !== 1) return null;
   return decryptCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
 }

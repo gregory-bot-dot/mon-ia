@@ -74,9 +74,9 @@ export const DEFAULT_MODELS = Object.freeze({
   gemini: GEMINI.main,
 });
 
-// ANGUS garde strictement son périmètre et son ordre de secours précédents.
-// Gemini reste accessible au chat mais pas aux missions ANGUS dans cette phase.
+// Gemini est limité au modèle testé, en texte uniquement et après autorisation dédiée.
 export const ANGUS_PROVIDERS = Object.freeze({
+  gemini: Object.freeze({endpoint: PROVIDER_CATALOG.gemini.endpoint, model: GEMINI.main}),
   groq: Object.freeze({
     endpoint: PROVIDER_CATALOG.groq.endpoint,
     model: GROQ.main,

@@ -41,8 +41,10 @@ test("les modes du chat et les noms de secrets existants ne changent pas", () =>
   });
 });
 
-test("ANGUS conserve Groq, OpenRouter et l'ordre des secours; Gemini non autorisé", () => {
-  assert.deepEqual(Object.keys(ANGUS_PROVIDERS), ["groq", "openrouter"]);
+test("ANGUS conserve Groq et OpenRouter; Gemini limité au modèle testé", () => {
+  assert.deepEqual(Object.keys(ANGUS_PROVIDERS).sort(), ["gemini", "groq", "openrouter"]);
+  assert.equal(ANGUS_PROVIDERS.gemini.model, "gemini-helium");
+  assert.equal(ANGUS_PROVIDERS.gemini.visionModel, undefined);
   assert.equal(ANGUS_PROVIDERS.groq.model, "openai/gpt-oss-120b");
   assert.equal(ANGUS_PROVIDERS.openrouter.model, "openrouter/free");
   assert.deepEqual(ANGUS_PROVIDERS.openrouter.fallbackModels, [
