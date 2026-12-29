@@ -1129,12 +1129,28 @@ export default {
             }
             if (!page.ok) throw new Error("HTTP " + page.status);
             const html = await page.text();
-            let caption = "";
+            let caption = "", cover = "", subtitles = "";
             const script = html.match(/<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i);
             if (script) {
               try {
                 const item = JSON.parse(script[1])?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
                 if (typeof item?.desc === "string") caption = item.desc.trim();
+                if (typeof item?.video?.cover === "string" && /^https:\/\//i.test(item.video.cover)) cover = item.video.cover;
+                const tracks = item?.video?.subtitleInfos || item?.video?.SubtitleInfos || [];
+                const track = Array.isArray(tracks) ? tracks.find(t => /^fr(?:[-_]|$)/i.test(t.LanguageCode || t.languageCode || "")) || tracks[0] : null;
+                const subtitleUrl = track?.Url || track?.url;
+                if (typeof subtitleUrl === "string") {
+                  try {
+                    const u = new URL(subtitleUrl);
+                    if (u.protocol === "https:" && !u.username && !u.password && (!u.port || u.port === "443") && /(?:^|\.)(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokv\.com|byteoversea\.com)$/.test(u.hostname)) {
+                      const response = await fetch(u.href,{redirect:"error",signal:AbortSignal.timeout(2500)});
+                      if (response.ok) {
+                        const raw = (await response.text()).slice(0,60000);
+                        subtitles = raw.split(/\r?\n/).filter(line => line.trim() && !/^(WEBVTT|NOTE|STYLE|REGION|\d+$)/.test(line.trim()) && !line.includes("-->")).join("\n").slice(0,12000);
+                      }
+                    }
+                  } catch {}
+                }
               } catch {}
             }
             if (!caption) {
@@ -1145,7 +1161,7 @@ export default {
               }
             }
             if (!caption || /^(TikTok|Watch videos on TikTok)$/i.test(caption)) throw new Error("Aucune légende publique");
-            return json({title:caption,caption,author:"",cover_url:"",video_url:"",audio_url:"",source:"tiktok-public-page",partial:true},200,cors);
+            return json({title:caption,caption,subtitles,author:"",cover_url:cover,video_url:"",audio_url:"",source:"tiktok-public-page",partial:true},200,cors);
           } catch (pageError) {
             return json({error:"TikWM : " + primaryError + " ; TikTok oEmbed : " + embedError + " ; Page publique : " + String(pageError.message || "indisponible")},502,cors);
           }
