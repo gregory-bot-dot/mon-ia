@@ -116,6 +116,42 @@
   function officialLink(url) {
     try {const link=new URL(url);return link.protocol==="https:"?'<a href="'+escapeText(link.href)+'" target="_blank" rel="noopener noreferrer">Source</a>':"";}catch{return "";}
   }
+  let workersSnapshot=null, baseCounts=null;
+  function refreshProviderCount(force=false) {
+    if(!baseCounts) return;
+    const status=panel.querySelector("#providerStatus");
+    if(!force&&!/^\d+ fournisseur\(s\)/.test(status.textContent)) return;
+    const extra=workersSnapshot&&(workersSnapshot.workersAIEnabled===true||workersSnapshot.workersAIAngusGranted===true)?1:0;
+    status.textContent=(baseCounts.providers+extra)+" fournisseur(s) · "+(baseCounts.models+extra)+" modèle(s) · "+(baseCounts.credentials+extra)+" connexion(s)";
+  }
+  function renderWorkersConnection() {
+    const content=panel.querySelector("#providerContent");
+    content.querySelector("#workersAIConnection")?.remove();
+    const data=workersSnapshot;
+    if(!data||(!data.workersAIEnabled&&!data.workersAIAngusGranted)){refreshProviderCount();return;}
+    const bound=data.workersAIEnabled===true, granted=data.workersAIAngusGranted===true, available=data.workersAIAngusGrantAvailable===true;
+    const cloudflareControls='<article class="provider-card" id="workersAIConnection"><div class="provider-card-title"><strong>Cloudflare Workers AI</strong><span>'+(bound?"Actif":"Désactivé")+'</span></div><p>Workers AI natif · sans clé API</p><p>1 modèle · Llama 3.3 70B</p><div class="provider-credential"><p>ANGUS : '+(granted?(bound?"Autorisé · secours automatique":"Autorisé · service désactivé"):"Non autorisé")+'</p><p>Quota partagé avec le chat · texte uniquement.</p>'+
+      (available&&(bound||granted)?(granted?"":'<label class="provider-free-confirm"><input type="checkbox" class="workers-angus-free"> Je confirme que le compte Workers est Free, sans facturation AI Gateway.</label>')+
+      '<button type="button" class="workers-angus-grant">'+(granted?"Retirer l’accès ANGUS":"Autoriser ANGUS")+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>':(!available?'<p>Autorisation indisponible.</p>':""))+'</div></article>';
+    content.querySelector(".provider-empty")?.remove();
+    content.insertAdjacentHTML("beforeend",cloudflareControls);
+    const card=content.querySelector("#workersAIConnection");
+    refreshProviderCount();
+    const grantButton=card.querySelector(".workers-angus-grant");
+    grantButton?.addEventListener("click",async()=>{
+      const feedback=card.querySelector(".provider-grant-feedback");
+      if(!granted&&!card.querySelector(".workers-angus-free")?.checked){feedback.textContent="Confirmez le forfait gratuit.";return;}
+      grantButton.disabled=true;
+      feedback.textContent="Enregistrement…";
+      try {
+        const headers=await getAuthHeaders();
+        const response=await fetch(PROXY_URL+"/api/v1/providers/runtime/cloudflare/apps/angus",{method:granted?"DELETE":"POST",headers:{Authorization:headers.Authorization,"Content-Type":"application/json"},...(granted?{}:{body:JSON.stringify({freeTierConfirmed:true})})});
+        const result=await response.json();
+        if(!response.ok||result.verified!==true||result.granted!==!granted) throw Error(result.error||"Autorisation non confirmée.");
+        await loadDiscovery();
+      }catch(error){feedback.textContent=error.message||"Impossible de modifier l’autorisation.";grantButton.disabled=false;}
+    });
+  }
   async function loadDiscovery(){
     const generation=++discoveryGeneration;
     discoveryButton.disabled=true;
@@ -128,37 +164,21 @@
       const data=await response.json();if(!response.ok) throw Error("Catalogue indisponible");
       if(generation!==discoveryGeneration) return;
       setWorkersAIOption(data.workersAIEnabled===true);
-      discoveryStatus.textContent="Revue du "+data.reviewedOn+" · "+(data.workersAIEnabled?"Cloudflare actif pour le chat texte.":"Cloudflare désactivé : forfait gratuit à confirmer.");
-      const bound=data.workersAIEnabled===true, granted=data.workersAIAngusGranted===true, available=data.workersAIAngusGrantAvailable===true;
-      const cloudflareControls='<article class="provider-supervision-card"><h4>Cloudflare Workers AI</h4><p>ANGUS : '+(granted?(bound?"Autorisé · secours automatique":"Autorisé · service désactivé"):"Non autorisé")+'</p><p>Quota partagé avec le chat · texte uniquement.</p>'+
-        (available&&(bound||granted)?(granted?"":'<label class="provider-free-confirm"><input type="checkbox" class="workers-angus-free"> Je confirme que le compte Workers est Free, sans facturation AI Gateway.</label>')+
-        '<button type="button" class="workers-angus-grant">'+(granted?"Retirer l’accès ANGUS":"Autoriser ANGUS")+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>':(!available?'<p>Autorisation indisponible.</p>':""))+'</article>';
-      discoveryContent.innerHTML=cloudflareControls+'<details><summary>Voir les offres examinées</summary>' +(data.providers||[]).map(row=>
+      discoveryStatus.textContent="Revue du "+data.reviewedOn+" · "+(data.workersAIEnabled?"Cloudflare actif · gestion dans Connexions.":"Cloudflare désactivé : forfait gratuit à confirmer.");
+      workersSnapshot=data;
+      renderWorkersConnection();
+      discoveryContent.innerHTML='<details><summary>Voir les offres examinées</summary>' +(data.providers||[]).map(row=>
         '<article class="provider-supervision-card"><h4>'+escapeText(row.name)+'</h4><p><strong>'+escapeText(discoveryLabels[row.decision]||"À vérifier")+'</strong></p><p>'+escapeText(row.offer)+'</p><p>'+escapeText(row.condition)+'</p><p>'+officialLink(row.source)+'</p></article>'
       ).join("")+'</details>';
-      const grantButton=discoveryContent.querySelector(".workers-angus-grant");
-      grantButton?.addEventListener("click",async()=>{
-        const feedback=discoveryContent.querySelector(".provider-grant-feedback");
-        if(!granted&&!discoveryContent.querySelector(".workers-angus-free")?.checked){feedback.textContent="Confirmez le forfait gratuit.";return;}
-        grantButton.disabled=true;
-        feedback.textContent="Enregistrement…";
-        try {
-          const headers=await getAuthHeaders();
-          const response=await fetch(PROXY_URL+"/api/v1/providers/runtime/cloudflare/apps/angus",{method:granted?"DELETE":"POST",headers:{Authorization:headers.Authorization,"Content-Type":"application/json"},...(granted?{}:{body:JSON.stringify({freeTierConfirmed:true})})});
-          const result=await response.json();
-          if(!response.ok||result.verified!==true||result.granted!==!granted) throw Error(result.error||"Autorisation non confirmée.");
-          await loadDiscovery();
-        }catch(error){feedback.textContent=error.message||"Impossible de modifier l’autorisation.";grantButton.disabled=false;}
-      });
     }catch(error){
-      if(generation===discoveryGeneration){setWorkersAIOption(false);discoveryStatus.textContent="Catalogue indisponible. Réessayez plus tard.";}
+      if(generation===discoveryGeneration){workersSnapshot=null;renderWorkersConnection();setWorkersAIOption(false);discoveryStatus.textContent="Catalogue indisponible. Réessayez plus tard.";}
     }finally{clearTimeout(timeout);if(generation===discoveryGeneration) discoveryButton.disabled=false;}
   }
   discoveryButton.addEventListener("click",loadDiscovery);
   window.refreshFreeProviderDiscovery=loadDiscovery;
   async function loadProviders(){
     const status=document.getElementById("providerStatus"), content=document.getElementById("providerContent");
-    status.textContent="Chargement…"; content.innerHTML="";
+    baseCounts=null;status.textContent="Chargement…"; content.innerHTML="";
     void loadSupervision();
     void loadDiscovery();
     try{
@@ -170,11 +190,13 @@
       selector.innerHTML=providers.map(p=>'<option value="'+escapeText(p.id)+'">'+escapeText(p.name)+'</option>').join("");
       if(providers.some(p=>p.id===selected)) selector.value=selected;
       freeConfirm.hidden=selector.value!=="gemini";
-      status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
+      baseCounts={providers:providers.length,models:models.length,credentials:credentials.length};
+      refreshProviderCount(true);
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
         return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status==="active"?"Actif":p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter","gemini"].includes(k.provider_id)||(!k.angus_granted&&(k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")))?'':(k.provider_id==="gemini"?'<label class="provider-free-confirm"'+(k.angus_granted?' hidden':'')+'><input type="checkbox" class="provider-angus-free"> Je confirme que le projet Google est gratuit, sans facturation Cloud active. Les contenus envoyés peuvent servir à améliorer les produits Google.</label>':'')+'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
+      renderWorkersConnection();
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
         let message="";
