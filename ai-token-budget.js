@@ -1,3 +1,5 @@
+import { ANGUS_PROVIDERS } from "./provider-catalog.js";
+
 // Keep the newest request and system instructions intact. Only trim optional
 // conversation history, dropping oldest complete messages instead of slicing text.
 export function recentHistory(history, maxChars = 24000) {
@@ -22,9 +24,17 @@ export function chatOutputBudget(mode, messages) {
   return 2048;
 }
 
-export function angusOutputBudget(mode, prompt) {
+export function angusOutputBudget(mode, prompt, candidate) {
   if (mode === "mission_plan") return 2500;
-  if (typeof prompt === "string" && prompt.startsWith("RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS")) return 1200;
+  if (typeof prompt === "string" && prompt.startsWith("RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS")) {
+    // These two models have returned OUTPUT_TRUNCATED in production at 1200.
+    // Allocate headroom for their internal generation, not a longer verdict.
+    // Keep the other models' budgets and the actual verdict contract intact.
+    if ((mode === "conversation" || !mode) &&
+        ((candidate?.provider === "gemini" && candidate.model === ANGUS_PROVIDERS.gemini.model) ||
+         (candidate?.provider === "groq" && candidate.model === ANGUS_PROVIDERS.groq.quotaFallbackModel))) return 4096;
+    return 1200;
+  }
   if (typeof prompt === "string" && /RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(prompt)) return 4096;
   if (typeof prompt === "string" && prompt.length <= 280 && !/code|script|rapport|dossier|complet|rédige|analyse|explique/i.test(prompt)) return 1024;
   return typeof prompt === "string" && (prompt.length > 2000 || /code|script|rapport|dossier|complet|storyboard/i.test(prompt)) ? 4096 : 2048;

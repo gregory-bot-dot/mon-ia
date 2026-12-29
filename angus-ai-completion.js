@@ -210,11 +210,11 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
   const primary = {provider:primaryId,model:imageMode ? PROVIDERS.openrouter.visionModel : PROVIDERS[primaryId].model};
   const complex = input.mode === "mission_plan" || input.mode === "image_analysis" || input.message.length > 2000 ||
     /VÉRIFICATEUR INDÉPENDANT ANGUS|RÉVISION FINALE AUTONOME|RÉPARATION CIBLÉE DU DOSSIER FINAL/i.test(input.message);
-  const maxTokens = angusOutputBudget(input.mode,messages.at(-1)?.content);
+  const lastPrompt = messages.at(-1)?.content;
   const routed = await routeAI({
     policy:angusPolicy({primary,hasImages:imageMode,complex,hasOpenRouter:!!openrouterKey,hasGemini:!!geminiKey}),
     credentials:{groq:groqKey,openrouter:openrouterKey,gemini:geminiKey},db:env.DB,
-    execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens,
+    execute:candidate => completeProvider({...candidate,profile:"angus",messages,maxTokens:angusOutputBudget(input.mode,lastPrompt,candidate),
       validateContent:input.mode === "mission_plan" ? content=>validateMissionPlan(content,input.skills) : undefined}),
   });
   const primaryDiagnostic = routed.attempts[0] || diagnosticFor(primary,routed.primaryError);
@@ -231,7 +231,11 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
       });
     }
     const fallbackDiagnostic = {provider:fallbackId || primaryId,attempts:fallbackAttempts};
-    const summary = fallbackAttempts.map(a => a.model.replace(/:free$/, "") + " : " + (a.status ? "HTTP " + a.status : a.code || "erreur non classée")).join(" ; ");
+    const summary = fallbackAttempts.map(a => {
+      const status = a.status ? "HTTP " + a.status : "";
+      const code = a.code && a.code !== "HTTP_" + a.status ? a.code : "";
+      return a.model.replace(/:free$/, "") + " : " + ([status,code,a.skipped ? "non appelé" : ""].filter(Boolean).join(" — ") || "erreur non classée");
+    }).join(" ; ");
     console.error("[AI_HUB_ANGUS_AI] provider chain failed",{primary:primaryDiagnostic,fallback:fallbackDiagnostic});
     return new Response(JSON.stringify({error:"Échec IA — " + (summary || "aucun secours disponible") + ".",code:"AI_PROVIDER_FALLBACK_FAILED",provider:primaryId,fallback:fallbackId,primaryDiagnostic,fallbackDiagnostic,retryAfterMs}),{
       status:502,headers:{"Content-Type":"application/json; charset=utf-8",...retryHeaders,...cors},

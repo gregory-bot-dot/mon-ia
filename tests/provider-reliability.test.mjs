@@ -376,3 +376,44 @@ test("failed ANGUS provider chain reports bounded advisory retry delay and skips
   // A candidate not previously attempted may be tried; cooled primary is never retried.
   assert.equal(calls.filter(model=>model==="openai/gpt-oss-120b").length,1);
 });
+
+test("verifier output budget is increased only for the two observed truncated models",()=>{
+  const prompt="RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS\nVérifie les sources";
+  const groq20={provider:"groq",model:"openai/gpt-oss-20b"};
+  const gemini={provider:"gemini",model:"gemini-helium"};
+  assert.equal(angusOutputBudget("conversation",prompt,groq20),4096);
+  assert.equal(angusOutputBudget("conversation",prompt,gemini),4096);
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"groq",model:"openai/gpt-oss-120b"}),1200);
+  assert.equal(angusOutputBudget("conversation",prompt,{provider:"openrouter",model:"openrouter/free"}),1200);
+  assert.equal(angusOutputBudget("mission_plan",prompt,gemini),2500);
+  assert.equal(angusOutputBudget("conversation","Bonjour",gemini),1024);
+});
+
+test("Groq 20b receives the increased budget on a verification fallback, not an extra retry",async t=>{
+  const {db}=database(t);
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const p=JSON.parse(options.body);calls.push([p.model,p.max_tokens]);
+    if(p.model==="openai/gpt-oss-20b") return p.max_tokens>=4096 ? ok('{"verdict":"pass","feedback":"Conforme"}') :
+      Response.json({choices:[{finish_reason:"length",message:{content:"partial"}}]});
+    return Response.json({error:{message:p.model==="openrouter/free"?"free-models-per-day":"tokens per minute",code:"rate_limit_exceeded"}},{status:429});
+  });
+  const result=await worker.fetch(angusRequest({message:"RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS\nVérifie le dossier."}),envFor(db));
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).model,"openai/gpt-oss-20b");
+  assert.deepEqual(calls,[["openai/gpt-oss-120b",1200],["openrouter/free",1200],["openai/gpt-oss-20b",4096]]);
+});
+
+test("truncated fallback is still rejected and described explicitly in the error summary",async t=>{
+  const {db}=database(t);
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    const p=JSON.parse(options.body);
+    if(p.model==="openai/gpt-oss-20b") return Response.json({choices:[{finish_reason:"length",message:{content:"partial"}}]});
+    return Response.json({error:{message:p.model==="openrouter/free"?"free-models-per-day":"quota",code:"rate_limit_exceeded"}},{status:429});
+  });
+  const response=await worker.fetch(angusRequest({message:"RÔLE : VÉRIFICATEUR INDÉPENDANT ANGUS\nVérifie le dossier."}),envFor(db));
+  assert.equal(response.status,502);
+  const result=await response.json();
+  assert.match(result.error,/openai\/gpt-oss-20b : HTTP 502 — OUTPUT_TRUNCATED/);
+  assert.ok(!result.content);
+});
