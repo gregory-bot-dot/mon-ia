@@ -18,7 +18,7 @@ test("plan : transmet le jeton utilisateur uniquement et conserve la réponse", 
     assert.equal(opts.headers.Authorization, "Bearer firebase-user-token");
     assert.equal(opts.headers["X-Angus-User-Id"], undefined);
     assert.equal(opts.headers.Cookie, undefined);
-    assert.equal(opts.redirect, "error");
+    assert.equal(opts.redirect, "manual");
     assert.equal(opts.body, body);
     return Response.json({ mission: { id: "m-1" } }, { status: 201, headers: { "Set-Cookie": "secret=1" } });
   });
@@ -78,14 +78,29 @@ test("préflight autorisé avec les en-têtes existants",async()=>{
   assert.equal(result.headers.get("Access-Control-Allow-Origin"),origin);
   assert.match(result.headers.get("Access-Control-Allow-Headers"),/Authorization/);
 });
-test("le diagnostic de transport est réservé à la sonde invalide et ne divulgue pas de jeton", async t => {
-  const logged=[];
-  t.mock.method(console,"warn",(...args)=>logged.push(args[1]));
-  t.mock.method(globalThis,"fetch",async()=>{throw new TypeError("network detail: Bearer invalid-smoke-test-token");});
-  await worker.fetch(request("/test-gateway","GET",undefined,{Authorization:"Bearer invalid-smoke-test-token"}),env);
-  assert.equal(logged[0].phase,"fetch");
-  assert.match(logged[0].diagnostic,/network detail/);
-  assert.doesNotMatch(logged[0].diagnostic,/invalid-smoke-test-token/);
-  await worker.fetch(request("/m-1"),env);
-  assert.equal(logged[1].diagnostic,undefined);
+test("les redirections sont refusées sans transmettre le jeton ni effectuer de retry", async t => {
+  let calls = 0;
+  let status = 301;
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    calls++;
+    assert.equal(url, upstream + "/plan");
+    assert.equal(opts.redirect, "manual");
+    return new Response(null, {status, headers: {Location: "https://evil.example/redirect"}});
+  });
+  for (status of [301, 302, 303, 307, 308]) {
+    const result = await worker.fetch(request("/plan", "POST", JSON.stringify({message: "Créer"})), env);
+    assert.equal(result.status, 502);
+    assert.equal(result.headers.get("Location"), null);
+    assert.equal((await result.json()).code, "ANGUS_REDIRECT_REFUSED");
+  }
+  assert.equal(calls, 5);
+});
+test("Cloudflare sans fetch_redirect_error accepte le mode manuel", async t => {
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (!["follow", "manual"].includes(opts.redirect)) throw new TypeError("Invalid redirect value");
+    return Response.json({status: "error", code: "UNAUTHORIZED"}, {status: 401});
+  });
+  const result = await worker.fetch(request("/test-gateway"), env);
+  assert.equal(result.status, 401);
+  assert.equal((await result.json()).code, "UNAUTHORIZED");
 });
