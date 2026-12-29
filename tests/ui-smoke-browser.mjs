@@ -1,0 +1,68 @@
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import assert from "node:assert/strict";
+
+const root=resolve(import.meta.dirname,"..");
+const temp=mkdtempSync(join(tmpdir(),"aihub-ui-"));
+try {
+  const mock=`<script>
+  const mockAuth={currentUser:{getIdToken:async()=>"fixture"},onAuthStateChanged(){}};
+  window.firebase={apps:[{}],initializeApp(){},auth(){return mockAuth}};
+  window.fetch=async (url)=>{
+    const path=new URL(url).pathname;
+    const models=[{model:"openai/gpt-oss-120b",state:"observed_success",usage:{attempts:2,successes:2,rateLimits:0,usageSamples:0}}];
+    const mock=path.endsWith("supervision")?{available:true,dayUtc:"2026-12-29",generatedAtMs:Date.now(),connections:[{name:"Groq",labels:["Clé Worker Groq"],models,usageAvailable:true,healthAvailable:true},{name:"OpenRouter",labels:["Clé Worker chat"],models,usageAvailable:true,healthAvailable:true}]}:path.endsWith("discovery")?{workersAIEnabled:false,reviewedOn:"2026-12-29",providers:[]}:path.endsWith("providers")?{providers:[{id:"groq",name:"Groq",status:"active"},{id:"openrouter",name:"OpenRouter",status:"active"}],models:[],credentials:[],runtimeCredentials:[]}: {services:[]};
+    return new Response(JSON.stringify(mock),{headers:{"Content-Type":"application/json"}});
+  };
+  </script>`;
+  const checks=`<script>
+  (async()=>{
+    document.body.classList.add("authenticated");
+    initializeApp();
+    useWelcomeAction("auto","",false);changeProvider("auto");
+    addMessageToUI("Réponds uniquement OK.","user");
+    const entry=addMessageToUI("OK","assistant");entry._done=true;entry._model="groq · openai/gpt-oss-120b";refreshActions();
+    const check=(ok,message)=>{if(!ok)throw Error(message);};
+    const visible=el=>!!el.getClientRects().length;
+    check(visible(document.getElementById("modeSelect")),"mode picker hidden");
+    check(!visible(document.querySelector(".model-picker")),"auto model picker visible");
+    const mode=document.getElementById("modeSelect");mode.value="vision";mode.dispatchEvent(new Event("change"));
+    check(currentMode==="vision","mode picker not synchronized");
+    changeProvider("openrouter");check(visible(document.querySelector(".model-picker")),"manual model hidden");changeProvider("auto");
+    window.openServiceRegistry("supervision");
+    await new Promise(r=>setTimeout(r,150));
+    check(visible(document.querySelector("#providerSupervisionContent")),"supervision hidden");
+    check(!visible(document.querySelector("#providerConnections")),"connections visible");
+    check(document.querySelectorAll(".provider-supervision-card").length===2,"supervision mock missing");
+    check(document.documentElement.scrollWidth<=innerWidth,"horizontal overflow");
+    document.querySelector('#externalServicesPanel > .registry-tabs button:nth-child(2)').click();
+    check(visible(document.querySelector("#registryServices")),"services hidden");
+    document.querySelector('#externalServicesPanel > .registry-tabs button:first-child').click();
+    window.showProviderPage("connections");
+    check(!visible(document.querySelector("#providerCredentialForm")),"connection form open");
+    document.querySelector(".registry-actions button").click();
+    check(visible(document.querySelector("#providerCredentialForm")),"connection form hidden after open");
+    window.showProviderPage("supervision");
+    window.closeServiceRegistry();
+    check(visible(document.querySelector(".composer")),"composer not restored");
+    check(!visible(document.querySelector("#externalServicesPanel")),"registry not closed");
+    document.body.dataset.testResult="PASS";
+  })().catch(err=>document.body.dataset.testResult="FAIL "+err.message);
+  </script>`;
+  const html=readFileSync(join(root,"index.html"),"utf8")
+    .replace(/<script src="https:\/\/[^"]+"><\/script>/g,"")
+    .replace("<head>",`<head><base href="${pathToFileURL(root+"/").href}">`)
+    .replace("<body>","<body>"+mock)
+    .replace("</body>",checks+"</body>");
+  const fixture=join(temp,"fixture.html");writeFileSync(fixture,html);
+  const chrome=process.env.CHROME_BIN||"google-chrome";
+  for(const [width,height] of [[390,844],[1280,800]]){
+    const result=spawnSync(chrome,["--headless","--no-sandbox","--disable-gpu","--disable-dev-shm-usage","--disable-background-networking","--allow-file-access-from-files",`--user-data-dir=${join(temp,"profile-"+width)}`,`--window-size=${width},${height}`,"--virtual-time-budget=3000","--dump-dom",pathToFileURL(fixture).href],{encoding:"utf8",timeout:30000,maxBuffer:4*1024*1024});
+    assert.equal(result.status,0,result.error?.message||result.stderr);
+    assert.match(result.stdout,/data-test-result="PASS"/,result.stdout.match(/data-test-result="[^"]*"/)?.[0]||"fixture failed before checks");
+    console.log(`UI smoke passed at ${width}×${height}`);
+  }
+}finally{rmSync(temp,{recursive:true,force:true});}

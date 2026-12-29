@@ -160,8 +160,8 @@ body.authenticated #authScreen {
 </style>
 
 <link rel="stylesheet" href="design-v2.css">
-  <link rel="stylesheet" href="design-v3.css">
-  <link rel="stylesheet" href="provider-management.css?v=discovery-v4">
+  <link rel="stylesheet" href="design-v3.css?v=ui-v1">
+  <link rel="stylesheet" href="provider-management.css?v=ui-v1">
   <link rel="stylesheet" href="service-management.css">
 </head>
 
@@ -206,8 +206,14 @@ body.authenticated #authScreen {
 
   <main class="main">
     <div class="top-bar">
-      <button class="menu-btn" onclick="toggleSidebar()">☰</button>
+      <button class="menu-btn" aria-label="Ouvrir le menu" onclick="toggleSidebar()">☰</button>
+      <span class="hub-brand">AI HUB</span>
       <div class="modes">
+        <label class="mode-picker">Mode
+          <select id="modeSelect" aria-label="Mode de conversation" onchange="setMode(this.value)">
+            <option value="auto">Automatique</option><option value="gemini">Gemini</option><option value="nemotron">Nemotron</option><option value="gemma">Gemma</option><option value="ernie">ERNIE</option><option value="code">Code</option><option value="vision">Vision</option>
+          </select>
+        </label>
         <button class="mode" data-mode="auto" onclick="setMode('auto',this)">✨ Auto</button>
         <button class="mode" data-mode="gemini" onclick="setMode('gemini',this)">🔷 Gemini</button>
         <button class="mode" data-mode="nemotron" onclick="setMode('nemotron',this)">🧠 Nemotron</button>
@@ -222,13 +228,11 @@ body.authenticated #authScreen {
 
 <section class="welcome hub-home" id="welcome">
   <div class="hub-home-heading">
-    <span class="hub-eyebrow">TON CENTRE DE COMMANDE INTELLIGENT</span>
     <h2>Que souhaites-tu accomplir ?</h2>
-    <p>Des intelligences artificielles au service de tes projets.</p>
   </div>
 
   <div class="hub-home-section">
-    <h3><span>01</span> Intelligence</h3>
+    <h3>Intelligence</h3>
     <div class="welcome-actions">
       <button class="welcome-card" onclick="useWelcomeAction('auto','',false)">
         <span class="welcome-icon">✦</span>
@@ -246,17 +250,16 @@ body.authenticated #authScreen {
         <span class="welcome-card-desc">Comparer plusieurs modèles</span>
         <span class="hub-soon-label">Bientôt</span>
       </div>
-      <div class="welcome-card hub-card-soon">
+      <button class="welcome-card" onclick="window.openServiceRegistry('supervision')">
         <span class="welcome-icon">◷</span>
-        <span class="welcome-card-title">Suivi des quotas</span>
-        <span class="welcome-card-desc">Visualiser les limites et consommations</span>
-        <span class="hub-soon-label">Bientôt</span>
-      </div>
+        <span class="welcome-card-title">Supervision IA</span>
+        <span class="welcome-card-desc">Requêtes, limites et état des modèles</span>
+      </button>
     </div>
   </div>
 
   <div class="hub-home-section">
-    <h3><span>02</span> Développement</h3>
+    <h3>Développement</h3>
     <div class="welcome-actions">
       <button class="welcome-card" onclick="openGitHub()">
         <span class="welcome-icon">⌘</span>
@@ -272,7 +275,7 @@ body.authenticated #authScreen {
   </div>
 
   <div class="hub-home-section">
-    <h3><span>03</span> Automatisation</h3>
+    <h3>Automatisation</h3>
     <div class="welcome-actions">
       <div class="welcome-card hub-card-soon">
         <span class="welcome-icon">↗</span>
@@ -290,7 +293,7 @@ body.authenticated #authScreen {
   </div>
 
   <div class="hub-home-section hub-apps-section">
-    <h3><span>✦</span> Mes applications</h3>
+    <h3>Mes applications</h3>
     <div class="welcome-actions">
       <button class="welcome-card" onclick="openStoryLab()">
         <span class="welcome-icon">🎬</span>
@@ -301,7 +304,6 @@ body.authenticated #authScreen {
   </div>
 </section>
 
-</section>
 <section id="projectsView" class="projects-view" style="display:none;">
   <div class="projects-header">
     <div>
@@ -320,7 +322,8 @@ body.authenticated #authScreen {
 </section>
 <section id="githubView" class="projects-view" style="display:none;">
   <div class="projects-header">
-    <h2>🐙 GitHub — Développer</h2>
+    <h2>GitHub — Développer</h2>
+    <button type="button" onclick="currentSessionId ? loadSession(currentSessionId) : newChat()">← Retour</button>
     <p>Explore tes dépôts, consulte ton code et prépare tes modifications avec AI HUB.</p>
   </div>
 
@@ -530,23 +533,22 @@ body.authenticated #authScreen {
     <div class="composer">
       
 <div class="ai-provider-row">
-  <select id="providerSelect" onchange="changeProvider(this.value)">
-  <option value="auto">Automatique — Recommandé</option>
+  <label class="provider-picker">Fournisseur<select id="providerSelect" onchange="changeProvider(this.value)">
+  <option value="auto">Auto</option>
   <option value="groq">Groq — Gratuit</option>
   <option value="openrouter">OpenRouter — Gratuit</option>
-  <option value="gemini">Google Gemini — Gratuit (modèles vérifiés)</option>
-  <option value="cloudflare" id="workersAIOption" disabled>Cloudflare Workers AI — activation requise</option>
-</select>
-
-  <select id="modelSelect" onchange="changeModel(this.value)">
-  </select>
+  <option value="gemini">Gemini — Gratuit</option>
+  <option value="cloudflare" id="workersAIOption" disabled>Workers AI — désactivé</option>
+</select></label>
+  <label class="model-picker">Modèle<select id="modelSelect" onchange="changeModel(this.value)">
+  </select></label>
 </div>
 
       <textarea id="prompt" placeholder="Pose-moi une question..." onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMessage()}"></textarea>
       <div class="tools">
         <button class="tool" id="imageBtn" onclick="document.getElementById('fileInput').click()">▧ Image</button>
         <input type="file" id="fileInput" accept="image/*" style="display: none;" onchange="handleImageUpload(this)">
-        <button class="send" id="sendBtn" onclick="sendMessage()">➤</button>
+        <button class="send" id="sendBtn" aria-label="Envoyer le message" onclick="sendMessage()">➤</button>
       </div>
     </div>
   </main>
@@ -590,11 +592,13 @@ let githubCurrentRepo = "";
 let githubCurrentDirectory = "";
 
 function openGitHub() {
+  window.closeServiceRegistry?.();
   document.getElementById("welcome").style.display = "none";
   document.getElementById("projectsView").style.display = "none";
   document.getElementById("githubView").style.display = "block";
   document.getElementById("chat").style.display = "none";
 
+  closeSidebarOnMobile();
   loadGitHubRepositories();
 }
 
@@ -3105,7 +3109,7 @@ function updateProviderModels() {
   if (currentProvider === "auto") {
     const option = document.createElement("option");
     option.value = "";
-    option.textContent = "Modèle choisi selon le mode";
+    option.textContent = "Automatique";
     select.appendChild(option);
     select.value = "";
     select.disabled = true;
@@ -3473,6 +3477,12 @@ function newChat() {
 }
 
 function loadSession(id) {
+  window.closeServiceRegistry?.();
+  document.getElementById("projectsView").style.display = "none";
+  document.getElementById("githubView").style.display = "none";
+  document.getElementById("chat").style.display = "";
+  document.querySelector(".composer").style.display = "";
+  document.querySelector(".modes").style.display = "";
   currentSessionId = id;
 
   const session = sessions.find(function (s) {
@@ -3574,6 +3584,8 @@ function renderSidebar() {
   });
 }
 function openProjects() {
+  window.closeServiceRegistry?.();
+  document.getElementById("githubView").style.display = "none";
   document.getElementById("welcome").style.display = "none";
   document.getElementById("chat").style.display = "none";
   document.querySelector(".composer").style.display = "none";
@@ -3686,6 +3698,8 @@ function renderProjects() {
 }
 function setMode(m, button) {
   currentMode = m;
+  const modeSelect = document.getElementById("modeSelect");
+  if (modeSelect) modeSelect.value = m;
 
   try {
     localStorage.setItem('ai_hub_mode', m);
@@ -3695,7 +3709,8 @@ function setMode(m, button) {
     b.classList.remove("active");
   });
 
-  if (button) button.classList.add("active");
+  const activeButton = button || document.querySelector('.mode[data-mode="' + m + '"]');
+  if (activeButton) activeButton.classList.add("active");
 }
 
 
@@ -4210,7 +4225,7 @@ function initializeApp() {
     '.mode[data-mode="' + currentMode + '"]'
   );
 
-  if (btn) btn.classList.add("active");
+  if (btn) setMode(currentMode, btn);
 
   if (sessions.length > 0) {
     loadSession(sessions[0].id);
@@ -4286,7 +4301,7 @@ function initializeApp() {
   }
 })();
 </script>
-<script src="provider-management-ui.js?v=discovery-v4"></script>
-<script src="service-management-ui.js"></script>
+<script src="provider-management-ui.js?v=ui-v1"></script>
+<script src="service-management-ui.js?v=ui-v1"></script>
 </body>
 </html>

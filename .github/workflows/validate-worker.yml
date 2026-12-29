@@ -23,6 +23,8 @@ jobs:
           node-version: "22"
       - name: Tests sans fournisseurs externes
         run: node --test tests/*.test.mjs
+      - name: Interface avec données fictives (Chrome)
+        run: node tests/ui-smoke-browser.mjs
       - name: Compilation à blanc du proxy
         run: npx --yes wrangler@4.172.1 deploy --dry-run --config wrangler.toml --outdir "$RUNNER_TEMP/ai-hub-proxy"
       - name: Compilation à blanc du site

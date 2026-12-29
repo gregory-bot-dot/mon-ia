@@ -7,14 +7,44 @@
   main.insertBefore(panel,document.getElementById("chat"));
   const form=panel.querySelector("#providerCredentialForm");
   const catalogForm=panel.querySelector("#providerCatalogForm");
+  const tabBar=document.createElement("div");tabBar.className="registry-tabs";
+  tabBar.setAttribute("role","group");tabBar.setAttribute("aria-label","Rubriques des fournisseurs");
+  panel.querySelector(".provider-head").after(tabBar);
+  const connections=document.createElement("section");connections.id="providerConnections";
+  const addCredential=document.createElement("button");
+  addCredential.type="button";addCredential.className="provider-add";addCredential.textContent="+ Ajouter une connexion";
+  addCredential.setAttribute("aria-expanded","false");addCredential.setAttribute("aria-controls",form.id);
+  form.hidden=true;
+  addCredential.addEventListener("click",()=>{form.hidden=!form.hidden;addCredential.setAttribute("aria-expanded",String(!form.hidden));});
+  const addProvider=panel.querySelector("#toggleAddProvider");
+  addProvider.setAttribute("aria-expanded","false");addProvider.setAttribute("aria-controls",catalogForm.id);
+  const actions=document.createElement("div");actions.className="registry-actions";actions.append(addCredential,addProvider);
+  connections.append(actions,form,catalogForm,panel.querySelector("#providerContent"));panel.append(connections);
+  const pages={
+    connections:{label:"Connexions",element:connections},
+    supervision:{label:"Supervision",element:panel.querySelector('[aria-labelledby="providerSupervisionTitle"]')},
+    catalog:{label:"Catalogue",element:panel.querySelector('[aria-labelledby="providerDiscoveryTitle"]')}
+  };
+  function showProviderPage(page){
+    if(!pages[page])page="connections";
+    for(const [key,item] of Object.entries(pages)){
+      item.element.hidden=key!==page;
+      item.button.setAttribute("aria-pressed",String(key===page));
+    }
+  }
+  for(const [key,item] of Object.entries(pages)){
+    const button=document.createElement("button");button.type="button";button.textContent=item.label;
+    item.button=button;button.addEventListener("click",()=>showProviderPage(key));tabBar.append(button);
+  }
+  window.showProviderPage=showProviderPage;showProviderPage("connections");
   const freeConfirm=form.querySelector(".provider-free-confirm");
   form.elements.providerId.addEventListener("change",()=>{freeConfirm.hidden=form.elements.providerId.value!=="gemini";});
-  panel.querySelector("#toggleAddProvider").addEventListener("click",()=>{catalogForm.hidden=!catalogForm.hidden;});
+  panel.querySelector("#toggleAddProvider").addEventListener("click",()=>{catalogForm.hidden=!catalogForm.hidden;addProvider.setAttribute("aria-expanded",String(!catalogForm.hidden));});
   catalogForm.addEventListener("submit",async event=>{
     event.preventDefault(); const button=catalogForm.querySelector('button[type="submit"]');
     const payload={name:catalogForm.elements.name.value.trim(),endpoint:catalogForm.elements.endpoint.value.trim(),models:catalogForm.elements.models.value.split(",").map(x=>x.trim()).filter(Boolean)};
     button.disabled=true; button.textContent="Ajout…";
-    try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Ajout impossible.");catalogForm.reset();catalogForm.hidden=true;document.getElementById("providerStatus").textContent="Fournisseur ajouté. Ajoutez maintenant sa clé API.";await loadProviders();}
+    try{const headers=await getAuthHeaders();const response=await fetch(PROXY_URL+"/api/v1/providers",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify(payload)});const result=await response.json();if(!response.ok)throw new Error(result.error||"Ajout impossible.");catalogForm.reset();catalogForm.hidden=true;addProvider.setAttribute("aria-expanded","false");document.getElementById("providerStatus").textContent="Fournisseur ajouté. Ajoutez maintenant sa clé API.";await loadProviders();}
     catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
     finally{button.disabled=false;button.textContent="Ajouter le fournisseur";}
   });
@@ -47,11 +77,11 @@
         }).join("")+'</details></article>';
     }).join("")||'<p>Aucune connexion actuelle à superviser.</p>';
   }
-  async function loadSupervision(){
+  async function loadSupervision(preserve=false){
     const generation=++supervisionRequest;
     supervisionButton.disabled=true;
     supervisionStatus.textContent="Lecture des dernières observations…";
-    supervisionContent.innerHTML="";
+    if(!preserve)supervisionContent.innerHTML="";
     const controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),8000);
     try {
@@ -63,13 +93,13 @@
       supervisionStatus.textContent="Journée UTC : "+data.dayUtc+" · état à "+formatDate(data.generatedAtMs)+(data.credentialLookupAvailable===false?" · certaines connexions n’ont pas pu être vérifiées.":"")+". Les flux sont comptés au démarrage ; les tokens non déclarés ne sont pas estimés.";
       supervisionContent.innerHTML=renderSupervision(data);
     }catch(error){
-      if(generation===supervisionRequest) supervisionStatus.textContent="Supervision indisponible. Réessayez plus tard.";
+      if(generation===supervisionRequest) supervisionStatus.textContent="Actualisation impossible. Les données affichées, s’il y en a, sont anciennes.";
     }finally{
       clearTimeout(timeout);
       if(generation===supervisionRequest) supervisionButton.disabled=false;
     }
   }
-  supervisionButton.addEventListener("click",loadSupervision);
+  supervisionButton.addEventListener("click",()=>loadSupervision(true));
   const discoveryButton=panel.querySelector("#refreshProviderDiscovery");
   const discoveryStatus=panel.querySelector("#providerDiscoveryStatus");
   const discoveryContent=panel.querySelector("#providerDiscoveryContent");
@@ -79,7 +109,7 @@
     const option=document.getElementById("workersAIOption");
     if(!option) return;
     option.disabled=!enabled;
-    option.textContent=enabled?"Cloudflare Workers AI — expérimental":"Cloudflare Workers AI — activation requise";
+    option.textContent=enabled?"Workers AI — expérimental":"Workers AI — désactivé";
     // If disabled while selected, keep that selection; the server rejects it
     // explicitly until the user chooses a different provider.
   }
@@ -125,7 +155,7 @@
       status.textContent=providers.length+" fournisseur(s) · "+models.length+" modèle(s) · "+credentials.length+" connexion(s)";
       content.innerHTML=providers.map(p=>{
         const related=models.filter(m=>m.provider_id===p.id), keys=credentials.filter(k=>k.provider_id===p.id);
-        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
+        return '<article class="provider-card"><div class="provider-card-title"><strong>'+escapeText(p.name)+'</strong><span>'+escapeText(p.status==="active"?"Actif":p.status)+'</span></div><p>'+escapeText(p.protocol||"Protocole non défini")+'</p><p>'+related.length+' modèle(s)</p>'+keys.map(k=>'<div class="provider-credential"><p>🔑 '+escapeText(k.display_name)+' · •••• '+escapeText(k.key_last4)+' · '+escapeText(k.status)+' · '+escapeText(k.last_test_status||"jamais")+'</p>'+(k.runtime?'<button type="button" class="provider-runtime-test" data-provider-id="'+escapeText(k.provider_id)+'">Tester la connexion</button>':'<button type="button" class="provider-test" data-credential-id="'+escapeText(k.id)+'">Tester la connexion</button>')+(!["groq","openrouter"].includes(k.provider_id)||k.status!=="active"||(!k.runtime&&k.last_test_status!=="success")?'':'<button type="button" class="provider-angus-grant" data-credential-id="'+escapeText(k.id||"")+'" data-provider-id="'+escapeText(k.provider_id)+'" data-runtime="'+(k.runtime?'1':'0')+'" data-granted="'+(k.angus_granted?'1':'0')+'">'+(k.angus_granted?'Retirer l’accès ANGUS':'Autoriser ANGUS')+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>')+'<small class="provider-test-feedback" role="status" aria-live="polite"></small></div>').join("")+'</article>';
       }).join("")||'<div class="provider-empty">Aucun fournisseur enregistré. Ajoutez une connexion ci-dessus.</div>';
       content.querySelectorAll(".provider-test").forEach(button=>button.addEventListener("click",async()=>{
         const credentialId=button.dataset.credentialId; button.disabled=true; button.textContent="Test en cours…";
@@ -211,7 +241,7 @@
       const headers=await getAuthHeaders();
       const response=await fetch(PROXY_URL+"/api/v1/providers/credentials",{method:"POST",headers:{"Content-Type":"application/json",Authorization:headers.Authorization},body:JSON.stringify({providerId,displayName,apiKey,freeTierConfirmed:form.elements.freeTierConfirmed.checked})});
       const result=await response.json(); if(!response.ok) throw new Error(result.error||"Enregistrement impossible.");
-      form.reset(); freeConfirm.hidden=form.elements.providerId.value!=="gemini"; document.getElementById("providerStatus").textContent=result.credential.message||"Connexion enregistrée en attente de test.";
+      form.reset(); form.hidden=true; addCredential.setAttribute("aria-expanded","false"); freeConfirm.hidden=form.elements.providerId.value!=="gemini"; document.getElementById("providerStatus").textContent=result.credential.message||"Connexion enregistrée en attente de test.";
       await loadProviders();
     }catch(error){document.getElementById("providerStatus").textContent="Erreur : "+error.message;}
     finally{button.disabled=false;button.textContent="Enregistrer la clé de façon chiffrée";}

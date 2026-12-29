@@ -20,8 +20,8 @@ panel.innerHTML=`
 </form>
 </section>
 <header class="external-services-head"><div><h2>Services API</h2><p>Ajoute et gère ici tes fournisseurs IA et tes outils externes.</p></div><button type="button" class="external-services-back">Retour à la discussion</button></header>
-<section class="service-section"><h3>Fournisseurs IA et connexions</h3><p>Les fournisseurs, modèles et clés déjà enregistrés restent accessibles ici.</p><div id="providerManagerMount"></div></section>
-<section class="service-section"><h3>Ajouter un outil ou une API</h3><form class="manual-service-form">
+<section class="service-section" id="registryProviders"><div id="providerManagerMount"></div></section>
+<section class="service-section" id="registryAddService"><details><summary>+ Ajouter un outil ou une API</summary><form class="manual-service-form">
 <label>Nom du service<input name="name" maxlength="160" required placeholder="Ex. Open-Meteo"></label>
 <label>Catégorie<input name="category" maxlength="100" placeholder="Ex. Météo, recherche, géolocalisation"></label>
 <label>Adresse de l'API<input name="endpoint" type="url" placeholder="https://api.exemple.com/..."></label>
@@ -32,10 +32,31 @@ panel.innerHTML=`
 <label>Coût<select name="cost_tier"><option value="free">Gratuit</option><option value="free-tier">Gratuit avec limites</option><option value="paid">Payant</option><option value="unknown">À vérifier</option></select></label>
 <label class="service-key-label" hidden>Clé ou jeton API<input name="apiKey" type="password" maxlength="4096" autocomplete="new-password" placeholder="La clé sera chiffrée dans AI HUB"></label>
 <button type="submit">Enregistrer le service</button><p class="service-form-hint">Les clés ne sont jamais réaffichées. Chaque nouveau service passe par une validation avant de pouvoir être autorisé pour ANGUS.</p>
-</form></section>
-<section class="service-section"><div class="external-services-list-head"><div><h3>Services enregistrés</h3><p>Outils déjà ajoutés et connexions disponibles.</p></div><button type="button" class="external-services-refresh">Actualiser</button></div><input class="external-services-search" type="search" placeholder="Rechercher un service…" aria-label="Rechercher un service"><p class="external-services-status" role="status" aria-live="polite">Prêt.</p><div class="external-services-list"></div></section>`;
+</form></details></section>
+<section class="service-section" id="registryServices"><div class="external-services-list-head"><div><h3>Services enregistrés</h3><p>Outils déjà ajoutés et connexions disponibles.</p></div><button type="button" class="external-services-refresh">Actualiser</button></div><input class="external-services-search" type="search" placeholder="Rechercher un service…" aria-label="Rechercher un service"><p class="external-services-status" role="status" aria-live="polite">Prêt.</p><div class="external-services-list"></div></section>`;
 main.insertBefore(panel,document.getElementById("chat"));
 const providerPanel=document.getElementById("providerManager");if(providerPanel){providerPanel.hidden=false;panel.querySelector("#providerManagerMount").appendChild(providerPanel);}
+const registryNav=document.createElement("div");registryNav.className="registry-tabs";registryNav.setAttribute("role","group");registryNav.setAttribute("aria-label","Rubriques des services API");
+const registryHead=panel.querySelector(".external-services-head");
+panel.prepend(registryHead);registryHead.after(registryNav);
+const registryPages={
+  providers:{label:"Fournisseurs IA",elements:[panel.querySelector("#registryProviders")]},
+  services:{label:"Services externes",elements:[panel.querySelector("#registryServices"),panel.querySelector("#registryAddService")]},
+  tools:{label:"Outils",elements:[panel.querySelector("#tiktokVideoTest")]}
+};
+function showRegistryPage(page){
+  for(const [key,item] of Object.entries(registryPages)){
+    item.elements.forEach(element=>element.hidden=key!==page);
+    item.button.setAttribute("aria-pressed",String(key===page));
+  }
+  panel.scrollTop=0;
+}
+for(const [key,item] of Object.entries(registryPages)){
+  const button=document.createElement("button");button.type="button";button.textContent=item.label;item.button=button;
+  button.addEventListener("click",()=>showRegistryPage(key));registryNav.append(button);
+}
+panel.append(panel.querySelector("#registryServices"),panel.querySelector("#registryAddService"),panel.querySelector("#tiktokVideoTest"));
+showRegistryPage("providers");
 const status=panel.querySelector(".external-services-status"),list=panel.querySelector(".external-services-list"),form=panel.querySelector(".manual-service-form"),keyLabel=form.querySelector(".service-key-label"),authSelect=form.elements.auth_type,searchInput=panel.querySelector(".external-services-search");let services=[];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeUrl=v=>{try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}};
@@ -54,7 +75,14 @@ async function saveServiceKey(b){const card=b.closest(".external-services-card")
 async function testTavily(b){b.disabled=true;try{const result=await request("/api/v1/service-credentials/tavily/test",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});status.textContent=result.message||"Test Tavily terminé.";await loadServices();}catch(e){status.textContent=e.message;b.disabled=false;}}
 authSelect.addEventListener("change",()=>{keyLabel.hidden=!["api_key","bearer","other"].includes(authSelect.value);});
 form.addEventListener("submit",async e=>{e.preventDefault();const b=form.querySelector('button[type="submit"]'),payload={name:form.elements.name.value.trim(),category:form.elements.category.value.trim(),endpoint:form.elements.endpoint.value.trim(),website_url:form.elements.website_url.value.trim(),documentation_url:form.elements.documentation_url.value.trim(),description:form.elements.description.value.trim(),auth_type:authSelect.value,cost_tier:form.elements.cost_tier.value},apiKey=form.elements.apiKey.value.trim();if(["api_key","bearer","other"].includes(payload.auth_type)&&!apiKey){status.textContent="Cette API nécessite une clé ou un jeton. Renseigne-le avant l’enregistrement.";return;}b.disabled=true;b.textContent="Enregistrement…";try{const created=await request("/api/v1/services/manual",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});if(apiKey)await request("/api/v1/service-credentials/"+encodeURIComponent(created.service.id),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({apiKey})});form.reset();keyLabel.hidden=true;status.textContent=apiKey?"Service enregistré et clé chiffrée. À vérifier avant activation.":"Service enregistré. À vérifier avant activation.";await loadServices();}catch(error){status.textContent="Enregistrement impossible : "+error.message;await loadServices();}finally{b.disabled=false;b.textContent="Enregistrer le service";}});
-function openPanel(){["welcome","chat","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el){if(id==="welcome"||id==="chat")el.style.display="none";else el.hidden=true;}});const composer=document.querySelector(".composer");if(composer)composer.style.display="none";panel.hidden=false;if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay")?.classList.remove("active");}if(typeof window.refreshProviderManager==="function")window.refreshProviderManager();loadServices();}
-function closePanel(){panel.hidden=true;const chat=document.getElementById("chat"),welcome=document.getElementById("welcome");if(chat)chat.style.display="";if(welcome)welcome.style.display=chat&&chat.children.length?"none":"";const composer=document.querySelector(".composer");if(composer)composer.style.display="";}
-nav.addEventListener("click",openPanel);panel.querySelector(".external-services-back").addEventListener("click",closePanel);panel.querySelector(".external-services-refresh").addEventListener("click",loadServices);searchInput.addEventListener("input",render);
+function openPanel(providerPage="connections"){
+  ["welcome","chat","projectsView","githubView"].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display="none";});
+  const composer=document.querySelector(".composer");if(composer)composer.style.display="none";
+  panel.hidden=false;showRegistryPage("providers");window.showProviderPage?.(providerPage);
+  if(window.innerWidth<768){sidebar.classList.remove("open");document.getElementById("overlay")?.classList.remove("active");}
+  if(typeof window.refreshProviderManager==="function")window.refreshProviderManager();loadServices();
+}
+function closePanel(){if(panel.hidden)return;panel.hidden=true;const chat=document.getElementById("chat"),welcome=document.getElementById("welcome");if(chat)chat.style.display="";if(welcome)welcome.style.display=chat&&chat.children.length?"none":"";const composer=document.querySelector(".composer");if(composer)composer.style.display="";const modes=document.querySelector(".modes");if(modes)modes.style.display="";}
+window.openServiceRegistry=openPanel;window.closeServiceRegistry=closePanel;
+nav.addEventListener("click",()=>openPanel());panel.querySelector(".external-services-back").addEventListener("click",closePanel);panel.querySelector(".external-services-refresh").addEventListener("click",loadServices);searchInput.addEventListener("input",render);
 })();
