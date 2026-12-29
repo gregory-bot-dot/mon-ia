@@ -11,10 +11,17 @@ try {
   const mock=`<script>
   const mockAuth={currentUser:{getIdToken:async()=>"fixture"},onAuthStateChanged(){}};
   window.firebase={apps:[{}],initializeApp(){},auth(){return mockAuth}};
-  window.fetch=async (url)=>{
+  let cloudflareGranted=false;
+  window.fetch=async (url,options={})=>{
     const path=new URL(url).pathname;
+    if(path.endsWith("/runtime/cloudflare/apps/angus")){
+      if(options.method==="POST"){if(JSON.parse(options.body).freeTierConfirmed!==true)throw Error("missing confirmation");cloudflareGranted=true;}
+      else if(options.method==="DELETE")cloudflareGranted=false;
+      else throw Error("unexpected grant method");
+      return Response.json({success:true,verified:true,granted:cloudflareGranted});
+    }
     const models=[{model:"openai/gpt-oss-120b",state:"observed_success",usage:{attempts:2,successes:2,rateLimits:0,usageSamples:0}}];
-    const mock=path.endsWith("supervision")?{available:true,dayUtc:"2026-12-29",generatedAtMs:Date.now(),connections:[{name:"Groq",labels:["Clé Worker Groq"],models,usageAvailable:true,healthAvailable:true},{name:"OpenRouter",labels:["Clé Worker chat"],models,usageAvailable:true,healthAvailable:true}]}:path.endsWith("discovery")?{workersAIEnabled:false,reviewedOn:"2026-12-29",providers:[]}:path.endsWith("providers")?{providers:[{id:"groq",name:"Groq",status:"active"},{id:"openrouter",name:"OpenRouter",status:"active"}],models:[],credentials:[],runtimeCredentials:[]}: {services:[]};
+    const mock=path.endsWith("supervision")?{available:true,dayUtc:"2026-12-29",generatedAtMs:Date.now(),connections:[{name:"Groq",labels:["Clé Worker Groq"],models,usageAvailable:true,healthAvailable:true},{name:"OpenRouter",labels:["Clé Worker chat"],models,usageAvailable:true,healthAvailable:true}]}:path.endsWith("discovery")?{workersAIEnabled:true,workersAIAngusGrantAvailable:true,workersAIAngusGranted:cloudflareGranted,reviewedOn:"2026-12-29",providers:[]}:path.endsWith("providers")?{providers:[{id:"groq",name:"Groq",status:"active"},{id:"openrouter",name:"OpenRouter",status:"active"}],models:[],credentials:[],runtimeCredentials:[]}: {services:[]};
     return new Response(JSON.stringify(mock),{headers:{"Content-Type":"application/json"}});
   };
   </script>`;
@@ -36,11 +43,22 @@ try {
     await new Promise(r=>setTimeout(r,150));
     check(visible(document.querySelector("#providerSupervisionContent")),"supervision hidden");
     check(!visible(document.querySelector("#providerConnections")),"connections visible");
-    check(document.querySelectorAll(".provider-supervision-card").length===2,"supervision mock missing");
+    check(document.querySelectorAll("#providerSupervisionContent .provider-supervision-card").length===2,"supervision mock missing");
     check(document.documentElement.scrollWidth<=innerWidth,"horizontal overflow");
     document.querySelector('#externalServicesPanel > .registry-tabs button:nth-child(2)').click();
     check(visible(document.querySelector("#registryServices")),"services hidden");
     document.querySelector('#externalServicesPanel > .registry-tabs button:first-child').click();
+    window.showProviderPage("catalog");
+    check(visible(document.querySelector(".workers-angus-grant")),"Cloudflare grant button hidden");
+    document.querySelector(".workers-angus-grant").click();
+    check(!cloudflareGranted,"grant without confirmation");
+    document.querySelector(".workers-angus-free").checked=true;
+    document.querySelector(".workers-angus-grant").click();
+    await new Promise(r=>setTimeout(r,150));
+    check(cloudflareGranted&&document.querySelector(".workers-angus-grant").textContent.includes("Retirer"),"Cloudflare grant failed");
+    document.querySelector(".workers-angus-grant").click();
+    await new Promise(r=>setTimeout(r,150));
+    check(!cloudflareGranted&&document.querySelector(".workers-angus-grant").textContent==="Autoriser ANGUS","Cloudflare revocation failed");
     window.showProviderPage("connections");
     check(!visible(document.querySelector("#providerCredentialForm")),"connection form open");
     document.querySelector(".registry-actions button").click();
