@@ -1,5 +1,6 @@
 // Gestionnaire central AI HUB : catalogue autorisé et clés chiffrées côté Worker.
 import { PROVIDER_CATALOG as CATALOG, ANGUS_PROVIDERS } from "./provider-catalog.js";
+import { discoverySnapshot, workersAIEnabled, workersAIAngusGrant, WORKERS_AI_POOL, workersAIConfigured } from "./free-provider-discovery.js";
 const GEMINI_GRANT_MODEL = "gemini:" + ANGUS_PROVIDERS.gemini.model;
 function reply(data, status, cors) {
   return new Response(JSON.stringify(data), { status, headers: {
@@ -54,8 +55,8 @@ export async function handleProviderManagement(request, env, auth, cors) {
   if (url.pathname === "/api/v1/providers/discovery") {
     if (request.method !== "GET") return reply({error:"Méthode non autorisée."},405,cors);
     if (!auth.aiHubSession) return reply({error:"Session AI HUB requise pour le catalogue."},403,cors);
-    const {discoverySnapshot}=await import("./free-provider-discovery.js");
-    return reply(discoverySnapshot(env,auth),200,cors);
+    const grant=await workersAIAngusGrant(env);
+    return reply({...discoverySnapshot(env,auth),workersAIAngusGranted:grant.granted,workersAIAngusGrantAvailable:grant.available},200,cors);
   }
   if (url.pathname === "/api/v1/providers/supervision") {
     if (request.method !== "GET") return reply({error:"Méthode non autorisée."},405,cors);
@@ -118,6 +119,23 @@ export async function handleProviderManagement(request, env, auth, cors) {
       if (!upstream.ok) return reply({ success: false, message: "Test refusé (HTTP " + upstream.status + ")." }, 502, cors);
       return reply({ success: true, status: "success", model: provider.testModel, message: "Connexion Worker valide." }, 200, cors);
     } catch { return reply({ success: false, message: "Fournisseur injoignable." }, 502, cors); }
+  }
+  if (url.pathname === "/api/v1/providers/runtime/cloudflare/apps/angus") {
+    if (auth.aiHubSession!==true) return reply({error:"Session AI HUB requise."},403,cors);
+    if (!["POST","DELETE"].includes(request.method)) return reply({error:"Méthode non autorisée."},405,cors);
+    const enabled=request.method==="POST";
+    if (enabled) {
+      if (!workersAIEnabled(env,auth)) return reply({error:"Workers AI gratuit non activé."},403,cors);
+      const input=await request.json().catch(()=>null);
+      if (input?.freeTierConfirmed!==true) return reply({error:"Confirmez le forfait Workers Free."},400,cors);
+    }
+    try {
+      if (enabled) await env.DB.prepare("INSERT INTO ai_runtime_application_grants (id,app_id,provider_id,enabled,created_at,updated_at) VALUES (?,'angus',?,1,CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(app_id,provider_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind(crypto.randomUUID(),"cloudflare").run();
+      else await env.DB.prepare("UPDATE ai_runtime_application_grants SET enabled=0,updated_at=CURRENT_TIMESTAMP WHERE app_id='angus' AND provider_id=?").bind("cloudflare").run();
+      const saved=await workersAIAngusGrant(env);
+      if(!saved.available||saved.granted!==enabled) throw Error("grant not saved");
+      return reply({success:true,provider_id:"cloudflare",app_id:"angus",granted:saved.granted,verified:true},200,cors);
+    } catch {return reply({error:"Autorisation Cloudflare non enregistrée."},500,cors);}
   }
   const runtimeGrantMatch = url.pathname.match(/^\/api\/v1\/providers\/runtime\/(groq|openrouter)\/apps\/angus$/);
   if (runtimeGrantMatch && (request.method === "POST" || request.method === "DELETE")) {
@@ -265,6 +283,7 @@ export async function getActiveProviderCredential(env, userId, providerId) {
 // Le lien app/credential évite de dépendre d'un UID Firebase partagé entre projets.
 export async function getActiveApplicationProviderCredential(env, appId, providerId) {
   if (!env.DB || appId !== "angus" || !Object.hasOwn(ANGUS_PROVIDERS,providerId)) return null;
+  if (providerId === "cloudflare") return workersAIConfigured(env)&&(await workersAIAngusGrant(env)).granted?WORKERS_AI_POOL:null;
   if (providerId !== "gemini") {
   const runtimeGrant = await env.DB.prepare(
     "SELECT enabled FROM ai_runtime_application_grants WHERE app_id=? AND provider_id=?"

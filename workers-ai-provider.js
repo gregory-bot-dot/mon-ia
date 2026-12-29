@@ -1,4 +1,4 @@
-import { WORKERS_AI_MODEL, WORKERS_AI_POOL, workersAIEnabled } from "./free-provider-discovery.js";
+import { WORKERS_AI_MODEL, WORKERS_AI_POOL, workersAIEnabled, workersAIConfigured } from "./free-provider-discovery.js";
 import { providerFailure } from "./ai-provider-health.js";
 import { reportedTokens } from "./ai-provider-usage.js";
 
@@ -25,12 +25,13 @@ function bindingFailure(error) {
   return providerFailure(502,"HTTP_502");
 }
 
-export async function completeWorkersAI({env,auth,profile,model,key,messages,stream=false,timeoutMs,maxTokens}) {
-  if(profile!=="chat"||model!==WORKERS_AI_MODEL||key!==WORKERS_AI_POOL||!workersAIEnabled(env,auth)) throw providerFailure(403,"WORKERS_AI_NOT_ENABLED");
+export async function completeWorkersAI({env,auth,profile,model,key,messages,stream=false,timeoutMs,maxTokens,angusAuthorized=false,validateContent}) {
+  const authorized=profile==="chat"?workersAIEnabled(env,auth):profile==="angus"&&angusAuthorized===true&&!stream&&workersAIConfigured(env);
+  if(!authorized||model!==WORKERS_AI_MODEL||key!==WORKERS_AI_POOL) throw providerFailure(403,"WORKERS_AI_NOT_ENABLED");
   if(!Array.isArray(messages)||messages.some(m=>typeof m.content!=="string")) throw providerFailure(400,"MODEL_INCOMPATIBLE");
   // Conservative text limit. No truncation of the latest user request.
   if(JSON.stringify(messages).length>24000) throw providerFailure(400,"INPUT_TOO_LARGE");
-  const limit=Math.min(1024,Number.isSafeInteger(maxTokens)&&maxTokens>0?maxTokens:1024);
+  const limit=Math.min(profile==="angus"?4096:1024,Number.isSafeInteger(maxTokens)&&maxTokens>0?maxTokens:1024);
   let timer;
   let data;
   // Workers binding does not expose a documented abort signal. Return a bounded
@@ -49,6 +50,7 @@ export async function completeWorkersAI({env,auth,profile,model,key,messages,str
   const tokens=reportedTokens(data);
   if(data?.finish_reason==="length"||data?.usage?.completion_tokens>=limit) throw Object.assign(providerFailure(502,"OUTPUT_TRUNCATED"),{reportedTokens:tokens});
   if(typeof content!=="string"||!content.trim()) throw Object.assign(providerFailure(502,"EMPTY_RESPONSE"),{reportedTokens:tokens});
+  try {validateContent?.(content.trim());} catch(error) {error.reportedTokens=tokens;throw error;}
   // Native completion is buffered before exposing anything, then normalized to
   // the existing chat SSE contract. This is not incremental token streaming.
   const response=stream

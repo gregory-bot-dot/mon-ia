@@ -127,3 +127,47 @@ test("Gemini activation requires a new model-specific free grant, and revocation
   assert.equal((await manage(route,"DELETE")).status,200);
   assert.equal(await getActiveApplicationProviderCredential(env,"angus","gemini"),null);
 });
+
+test("Cloudflare native ANGUS grant is explicit, revocable and fails closed on incompatible input",async t=>{
+  const {handleProviderManagement,getActiveApplicationProviderCredential}=await import("../provider-management.js");
+  const {handleAngusAICompletion}=await import("../angus-ai-completion.js");
+  const {WORKERS_AI_MODEL,WORKERS_AI_POOL}=await import("../free-provider-discovery.js");
+  const {createHmac}=await import("node:crypto");
+  const {sqlite,db}=fixture(t);
+  for(const name of ["0005_ai_provider_health.sql","0006_ai_provider_usage.sql"]) sqlite.exec(read("migrations/"+name));
+  let calls=0;
+  const env={DB:db,ANGUS_SERVICE_TOKEN:"test-service",AI_HUB_WORKERS_AI_FREE_CONFIRMED:"true",AI:{async run(model,input){
+    calls++;assert.equal(model,WORKERS_AI_MODEL);assert.equal(input.stream,false);assert.equal(input.max_tokens,4096);
+    return {response:"Dossier complet",usage:{total_tokens:42,completion_tokens:5}};
+  }}};
+  const auth={user:{localId:"u"},aiHubSession:true};
+  const manage=(method,body,identity=auth)=>handleProviderManagement(new Request("https://example.test/api/v1/providers/runtime/cloudflare/apps/angus",{method,...(body===undefined?{}:{body:JSON.stringify(body)})}),env,identity,{});
+  const run=async (input={message:"RÉVISION FINALE AUTONOME",mode:"conversation"})=>{
+    const timestamp=String(Date.now()),body=JSON.stringify(input);
+    const signature=createHmac("sha256",env.ANGUS_SERVICE_TOKEN).update("angus-user\n"+timestamp+"\n"+body).digest("base64url");
+    return handleAngusAICompletion(new Request("https://example.test/api/v1/apps/angus/ai/complete",{method:"POST",headers:{"X-Angus-Timestamp":timestamp,"X-Angus-Signature":signature},body}),env,{},"angus-user");
+  };
+  assert.equal((await run()).status,503);
+  assert.equal((await manage("POST",{freeTierConfirmed:true},{user:{localId:"u"}})).status,403);
+  assert.equal((await manage("POST",{})).status,400);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="false";
+  assert.equal((await manage("POST",{freeTierConfirmed:true})).status,403);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="true";
+  assert.equal((await manage("POST",{freeTierConfirmed:true})).status,200);
+  assert.equal(await getActiveApplicationProviderCredential(env,"angus","cloudflare"),WORKERS_AI_POOL);
+  assert.equal((await run({message:"a".repeat(25000),mode:"conversation"})).status,503);
+  assert.equal((await run({message:"Analyse",mode:"image_analysis",images:[{mimeType:"image/jpeg",data:"abc"}]})).status,503);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="false";
+  assert.equal((await run()).status,503);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="true";
+  assert.equal(calls,0);
+  const successful=await run();
+  assert.equal(successful.status,200);
+  assert.deepEqual(await successful.json(),{status:"success",content:"Dossier complet",provider:"cloudflare",model:WORKERS_AI_MODEL,fallbackUsed:false});
+  assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM ai_provider_usage_daily WHERE provider_id='cloudflare'").get().n,1);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="false";
+  assert.equal((await manage("DELETE")).status,200);
+  env.AI_HUB_WORKERS_AI_FREE_CONFIRMED="true";
+  assert.equal((await run()).status,503);
+  assert.equal(calls,1);
+});

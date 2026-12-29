@@ -128,10 +128,28 @@
       const data=await response.json();if(!response.ok) throw Error("Catalogue indisponible");
       if(generation!==discoveryGeneration) return;
       setWorkersAIOption(data.workersAIEnabled===true);
-      discoveryStatus.textContent="Revue du "+data.reviewedOn+" · "+(data.workersAIEnabled?"Cloudflare activé (chat texte uniquement).":"Cloudflare désactivé : forfait gratuit à confirmer.");
-      discoveryContent.innerHTML='<details><summary>Voir les offres examinées</summary>'+(data.providers||[]).map(row=>
+      discoveryStatus.textContent="Revue du "+data.reviewedOn+" · "+(data.workersAIEnabled?"Cloudflare actif pour le chat texte.":"Cloudflare désactivé : forfait gratuit à confirmer.");
+      const bound=data.workersAIEnabled===true, granted=data.workersAIAngusGranted===true, available=data.workersAIAngusGrantAvailable===true;
+      const cloudflareControls='<article class="provider-supervision-card"><h4>Cloudflare Workers AI</h4><p>ANGUS : '+(granted?(bound?"Autorisé · secours automatique":"Autorisé · service désactivé"):"Non autorisé")+'</p><p>Quota partagé avec le chat · texte uniquement.</p>'+
+        (available&&(bound||granted)?(granted?"":'<label class="provider-free-confirm"><input type="checkbox" class="workers-angus-free"> Je confirme que le compte Workers est Free, sans facturation AI Gateway.</label>')+
+        '<button type="button" class="workers-angus-grant">'+(granted?"Retirer l’accès ANGUS":"Autoriser ANGUS")+'</button><small class="provider-grant-feedback" role="status" aria-live="polite"></small>':(!available?'<p>Autorisation indisponible.</p>':""))+'</article>';
+      discoveryContent.innerHTML=cloudflareControls+'<details><summary>Voir les offres examinées</summary>' +(data.providers||[]).map(row=>
         '<article class="provider-supervision-card"><h4>'+escapeText(row.name)+'</h4><p><strong>'+escapeText(discoveryLabels[row.decision]||"À vérifier")+'</strong></p><p>'+escapeText(row.offer)+'</p><p>'+escapeText(row.condition)+'</p><p>'+officialLink(row.source)+'</p></article>'
       ).join("")+'</details>';
+      const grantButton=discoveryContent.querySelector(".workers-angus-grant");
+      grantButton?.addEventListener("click",async()=>{
+        const feedback=discoveryContent.querySelector(".provider-grant-feedback");
+        if(!granted&&!discoveryContent.querySelector(".workers-angus-free")?.checked){feedback.textContent="Confirmez le forfait gratuit.";return;}
+        grantButton.disabled=true;
+        feedback.textContent="Enregistrement…";
+        try {
+          const headers=await getAuthHeaders();
+          const response=await fetch(PROXY_URL+"/api/v1/providers/runtime/cloudflare/apps/angus",{method:granted?"DELETE":"POST",headers:{Authorization:headers.Authorization,"Content-Type":"application/json"},...(granted?{}:{body:JSON.stringify({freeTierConfirmed:true})})});
+          const result=await response.json();
+          if(!response.ok||result.verified!==true||result.granted!==!granted) throw Error(result.error||"Autorisation non confirmée.");
+          await loadDiscovery();
+        }catch(error){feedback.textContent=error.message||"Impossible de modifier l’autorisation.";grantButton.disabled=false;}
+      });
     }catch(error){
       if(generation===discoveryGeneration){setWorkersAIOption(false);discoveryStatus.textContent="Catalogue indisponible. Réessayez plus tard.";}
     }finally{clearTimeout(timeout);if(generation===discoveryGeneration) discoveryButton.disabled=false;}
