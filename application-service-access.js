@@ -69,7 +69,12 @@ export async function handleApplicationServiceAccess(request,env,cors) {
   if(request.method==="GET" && url.pathname===base) {
     try {
       const rows=await env.DB.prepare("SELECT s.id,s.name,s.category,s.description,s.website_url,s.documentation_url,s.auth_type FROM ai_application_service_grants g JOIN ai_external_services s ON s.id=g.service_id WHERE g.app_id='angus' AND g.enabled=1 AND s.review_status='verified' ORDER BY s.name").all();
-      return out({app_id:"angus",services:rows.results||[]},200,cors);
+      // A prior explicit opt-in remains visible when revoked: never bypass it
+      // by silently switching the mission back to its legacy local key.
+      const configured=await env.DB.prepare("SELECT s.id,COALESCE(g.enabled,0) AS enabled,s.review_status FROM ai_external_services s LEFT JOIN ai_application_service_grants g ON g.service_id=s.id AND g.app_id='angus' WHERE s.source='builtin' AND s.external_id='tavily' AND CASE WHEN json_valid(s.raw_json) THEN json_extract(s.raw_json,'$.angus_research_enabled') ELSE 0 END=1").all();
+      const research=configured.results||[];
+      const managed_tavily=research.length===0?{state:"not_configured"}:research.length===1&&Number(research[0].enabled)===1&&research[0].review_status==="verified"?{state:"enabled",service_id:research[0].id}:{state:"disabled"};
+      return out({app_id:"angus",services:rows.results||[],managed_tavily},200,cors);
     } catch { return out({error:"Registre des autorisations indisponible."},503,cors); }
   }
   if(request.method!=="POST" || url.pathname!==base+"/execute") return out({error:"Méthode non autorisée."},405,cors);
@@ -79,7 +84,7 @@ export async function handleApplicationServiceAccess(request,env,cors) {
   if(!serviceId) return out({error:"Identifiant du service manquant."},400,cors);
   let service;
   try {
-    service=await env.DB.prepare("SELECT s.id,s.name,s.source,s.external_id,s.owner_user_id FROM ai_application_service_grants g JOIN ai_external_services s ON s.id=g.service_id WHERE s.id=? AND g.app_id='angus' AND g.enabled=1 AND s.review_status='verified' LIMIT 1").bind(serviceId).first();
+    service=await env.DB.prepare("SELECT s.id,s.name,s.source,s.external_id,s.owner_user_id,s.raw_json FROM ai_application_service_grants g JOIN ai_external_services s ON s.id=g.service_id WHERE s.id=? AND g.app_id='angus' AND g.enabled=1 AND s.review_status='verified' LIMIT 1").bind(serviceId).first();
   } catch { return out({error:"Vérification des autorisations impossible."},503,cors); }
   if(!service) return out({error:"Service non autorisé pour ANGUS."},403,cors);
   if(service.source==="manual") {
@@ -109,21 +114,34 @@ export async function handleApplicationServiceAccess(request,env,cors) {
     try{return out(await convertDocument(env,body),200,cors);}catch(error){return toolError(error,cors);}
   }
   if(service.source==="builtin" && service.external_id==="tavily") {
+    const managed=body.action==="research-search"||body.action==="research-extract";
+    let consentCredentialId=null;
+    if(managed){
+      let enabled=false;try{const raw=JSON.parse(service.raw_json||"{}");enabled=raw.angus_research_enabled===1;consentCredentialId=raw.angus_research_credential_id;}catch{}
+      if(!enabled)return out({error:"Recherche centralisée Tavily non autorisée ou forfait gratuit non confirmé."},403,cors);
+    }
     if(body.action==="extract"){try{return out(await extractPublicPages(body),200,cors);}catch(error){return toolError(error,cors);}}
-    if(body.action!==undefined&&body.action!=="search")return out({error:"Action non prise en charge."},400,cors);
-    const query=typeof body.query==="string"?body.query.trim().slice(0,500):"";
-    if(!query) return out({error:"Requête de recherche manquante."},400,cors);
+    if(!managed&&body.action!==undefined&&body.action!=="search")return out({error:"Action non prise en charge."},400,cors);
+    const query=typeof body.query==="string"?body.query.trim().slice(0,1000):"";
+    if(body.action!=="research-extract"&&!query) return out({error:"Requête de recherche manquante."},400,cors);
     try {
       const credential=await findTavilyCredential(env.DB,service.owner_user_id);
+      if(managed&&(!credential||credential.id!==consentCredentialId))return out({error:"Nouvelle clé Tavily : confirme à nouveau le forfait gratuit dans AI HUB."},403,cors);
       if(!credential||credential.encryption_version!==1||credential.status!=="active"||credential.last_test_status!=="success") return out({error:"Clé Tavily absente ou non testée dans AI HUB."},503,cors);
       const key=await decrypt(credential.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
+      if(body.action==="research-extract"){
+        // Explicit managed authorization, never change account on quota failure.
+        if(!Array.isArray(body.urls)||body.urls.length>3)return out({error:"3 sources maximum par extraction de mission."},400,cors);
+        try{return out(await extractPublicPages(body,key),200,cors);}catch(error){return toolError(error,cors);}
+      }
+      const domains=Array.isArray(body.include_domains)?[...new Set(body.include_domains.filter(x=>typeof x==="string"&&/^[a-z0-9.-]{1,253}$/i.test(x)))].slice(0,10):[];
       const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),15000);
       let upstream;
-      try { upstream=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({api_key:key,query,search_depth:"basic",max_results:5,include_answer:false}),signal:controller.signal}); }
+      try { upstream=await fetch("https://api.tavily.com/search",{method:"POST",headers:{"Content-Type":"application/json",...(managed?{Authorization:"Bearer "+key}:{})},body:JSON.stringify({...(managed?{}:{api_key:key}),query,...(managed&&domains.length?{include_domains:domains}:{}),search_depth:"basic",max_results:managed?3:5,include_answer:false}),redirect:"manual",signal:controller.signal}); }
       finally { clearTimeout(timer); }
-      if(!upstream.ok) return out({error:"Recherche Tavily indisponible (HTTP "+upstream.status+")."},502,cors);
+      if(!upstream.ok) return out({error:"Recherche Tavily indisponible (HTTP "+upstream.status+")."},managed&&[402,429,432,433].includes(upstream.status)?429:502,cors);
       const data=await upstream.json();
-      return out({success:true,service:"tavily",results:(Array.isArray(data.results)?data.results:[]).slice(0,5).map(item=>({title:String(item.title||"").slice(0,300),url:String(item.url||"").slice(0,1000),content:String(item.content||"").slice(0,1500),score:Number(item.score)||0,published_date:item.published_date||null}))},200,cors);
+      return out({success:true,service:"tavily",results:(Array.isArray(data?.results)?data.results:[]).slice(0,managed?3:5).map(item=>({title:String(item.title||"").slice(0,300),url:String(item.url||"").slice(0,1000),content:String(item.content||"").slice(0,1500),score:Number(item.score)||0,published_date:item.published_date||null}))},200,cors);
     } catch { return out({error:"Appel Tavily impossible. Vérifie la clé et son test dans AI HUB."},502,cors); }
   }
   return out({error:"Ce service est autorisé mais son exécution n'est pas encore prise en charge."},501,cors);
