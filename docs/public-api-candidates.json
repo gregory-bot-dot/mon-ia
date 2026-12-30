@@ -1,0 +1,506 @@
+[
+  {
+    "name": "Wikipedia",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Wikidata",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Crossref",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "OpenAlex",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "arXiv",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Europe PMC",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Google Books",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Library",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "NASA",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "USGS",
+    "category": "Sciences et espace",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "GBIF",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "OpenAQ",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "World Bank",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "SpaceX",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "US Naval Observatory",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Pexels",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Pixabay",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Openverse",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Freesound",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Wikimedia Commons",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Unsplash",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Internet Archive",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Nager.Date",
+    "category": "Famille et vie quotidienne",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "API Éducation",
+    "category": "Famille et vie quotidienne",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Agenda",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Prix des carburants",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Charge Map",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Transport.data.gouv.fr",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "OpenStreetMap",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open-Meteo Marine",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "TheMealDB",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "USDA FoodData Central",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "CIQUAL",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Prices",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Beauty Facts",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Products Facts",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Frankfurter",
+    "category": "Budget et finances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Banque centrale européenne",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "INSEE",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "CoinGecko",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Géorisques",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "DVF",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Recherche d’entreprises",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "API Géo",
+    "category": "Immobilier et professionnel",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "data.gouv.fr",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "BOAMP",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Légifrance",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "TMDB",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "TVmaze",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "MusicBrainz",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "iTunes Search",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "RAWG",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Open Trivia DB",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "PokéAPI",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "GitHub API",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Hugging Face",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Cloudflare Radar",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Google PageSpeed",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "LanguageTool",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "LibreTranslate",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "QR Server",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "Microlink",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  },
+  {
+    "name": "RSS / Atom",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false
+  }
+]
