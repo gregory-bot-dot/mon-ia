@@ -1,3 +1,4 @@
+import {findTavilyCredential} from "./service-credentials.js";
 import {readToolBody,toolError,extractPublicPages,convertDocument} from "./service-tools.js";
 // Server-to-server access for services explicitly granted to ANGUS.
 function out(data,status=200,cors={}) {
@@ -113,8 +114,8 @@ export async function handleApplicationServiceAccess(request,env,cors) {
     const query=typeof body.query==="string"?body.query.trim().slice(0,500):"";
     if(!query) return out({error:"Requête de recherche manquante."},400,cors);
     try {
-      const credential=await env.DB.prepare("SELECT encrypted_api_key,encryption_version FROM ai_service_credentials WHERE service_id='tavily' AND owner_user_id=? AND status='active' ORDER BY updated_at DESC LIMIT 1").bind(service.owner_user_id).first();
-      if(!credential||credential.encryption_version!==1) return out({error:"Clé Tavily absente ou non testée dans AI HUB."},503,cors);
+      const credential=await findTavilyCredential(env.DB,service.owner_user_id);
+      if(!credential||credential.encryption_version!==1||credential.status!=="active"||credential.last_test_status!=="success") return out({error:"Clé Tavily absente ou non testée dans AI HUB."},503,cors);
       const key=await decrypt(credential.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
       const controller=new AbortController(); const timer=setTimeout(()=>controller.abort(),15000);
       let upstream;
