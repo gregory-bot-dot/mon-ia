@@ -115,8 +115,9 @@ export async function handleApplicationServiceAccess(request,env,cors) {
   }
   if(service.source==="builtin" && service.external_id==="tavily") {
     const managed=body.action==="research-search"||body.action==="research-extract";
+    let consentCredentialId=null;
     if(managed){
-      let enabled=false;try{enabled=JSON.parse(service.raw_json||"{}").angus_research_enabled===1;}catch{}
+      let enabled=false;try{const raw=JSON.parse(service.raw_json||"{}");enabled=raw.angus_research_enabled===1;consentCredentialId=raw.angus_research_credential_id;}catch{}
       if(!enabled)return out({error:"Recherche centralisée Tavily non autorisée ou forfait gratuit non confirmé."},403,cors);
     }
     if(body.action==="extract"){try{return out(await extractPublicPages(body),200,cors);}catch(error){return toolError(error,cors);}}
@@ -125,6 +126,7 @@ export async function handleApplicationServiceAccess(request,env,cors) {
     if(body.action!=="research-extract"&&!query) return out({error:"Requête de recherche manquante."},400,cors);
     try {
       const credential=await findTavilyCredential(env.DB,service.owner_user_id);
+      if(managed&&(!credential||credential.id!==consentCredentialId))return out({error:"Nouvelle clé Tavily : confirme à nouveau le forfait gratuit dans AI HUB."},403,cors);
       if(!credential||credential.encryption_version!==1||credential.status!=="active"||credential.last_test_status!=="success") return out({error:"Clé Tavily absente ou non testée dans AI HUB."},503,cors);
       const key=await decrypt(credential.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
       if(body.action==="research-extract"){
