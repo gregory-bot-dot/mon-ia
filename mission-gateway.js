@@ -20,10 +20,12 @@ export async function handleMissionGateway(request, cors) {
   const read = /^\/[A-Za-z0-9_-]{1,128}(?:\/events)?$/.test(suffix) && suffix !== "/plan";
   const advance = /^\/[A-Za-z0-9_-]{1,128}\/advance$/.test(suffix);
   const plan = suffix === "/plan";
-  if (url.search || !(read || advance || plan)) {
+  const job = /^\/[A-Za-z0-9_-]{1,128}\/job$/.test(suffix);
+  const jobPost = job && request.method === "POST";
+  if (url.search || !(read || advance || plan || job)) {
     return reply("Route de mission non autorisée.", 404, cors, "MISSION_ROUTE_NOT_FOUND");
   }
-  if (request.method !== (plan || advance ? "POST" : "GET")) {
+  if (job ? !["GET", "POST"].includes(request.method) : request.method !== (plan || advance ? "POST" : "GET")) {
     return reply("Méthode non autorisée.", 405, cors, "METHOD_NOT_ALLOWED");
   }
 
@@ -35,16 +37,16 @@ export async function handleMissionGateway(request, cors) {
   }
   const headers = { Authorization: authorization, Accept: "application/json" };
   let body;
-  if (plan) {
+  if (plan || jobPost) {
     if (Number(request.headers.get("Content-Length") || 0) > MAX_PLAN_BYTES) {
       return reply("Requête trop volumineuse.", 413, cors, "BODY_TOO_LARGE");
     }
     const reader = request.body?.getReader();
-    if (!reader) return reply("Corps JSON requis.", 400, cors, "INVALID_BODY");
+    if (!reader && plan) return reply("Corps JSON requis.", 400, cors, "INVALID_BODY");
     const chunks = [];
     let size = 0;
     try {
-      while (true) {
+      while (reader) {
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
@@ -58,8 +60,10 @@ export async function handleMissionGateway(request, cors) {
       let offset = 0;
       for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
       body = new TextDecoder().decode(bytes);
-      const input = JSON.parse(body);
-      if (!input || typeof input.message !== "string" || !input.message.trim()) throw new Error("invalid");
+      const input = JSON.parse(body || (jobPost ? "{}" : ""));
+      if (plan && (!input || typeof input.message !== "string" || !input.message.trim())) throw new Error("invalid");
+      if (jobPost && (!input || typeof input !== "object" || Array.isArray(input))) throw new Error("invalid");
+      if (jobPost && !body) body = "{}";
     } catch {
       return reply("Corps JSON invalide.", 400, cors, "INVALID_BODY");
     }
@@ -68,10 +72,10 @@ export async function handleMissionGateway(request, cors) {
   let phase = "fetch";
   try {
     const upstream = await fetch(ANGUS_MISSIONS_URL + suffix, {
-      method: request.method, headers, ...(plan ? { body } : {}), redirect: "manual",
+      method: request.method, headers, ...(plan || jobPost ? { body } : {}), redirect: "manual",
     });
     // Les erreurs métier et autorisations ANGUS sont conservées sans retry.
-    console.info("[AI_HUB_MISSION_GATEWAY] upstream response", { operation: plan ? "plan" : advance ? "advance" : "read", status: upstream.status });
+    console.info("[AI_HUB_MISSION_GATEWAY] upstream response", { operation: plan ? "plan" : advance ? "advance" : job ? "job" : "read", status: upstream.status });
     // Ne jamais suivre une redirection avec le jeton Firebase.
     if (upstream.status >= 300 && upstream.status < 400) {
       return reply("Redirection ANGUS refusée.", 502, cors, "ANGUS_REDIRECT_REFUSED");
@@ -87,7 +91,7 @@ export async function handleMissionGateway(request, cors) {
     });
   } catch (error) {
     console.warn("[AI_HUB_MISSION_GATEWAY] upstream failure", {
-      operation: plan ? "plan" : advance ? "advance" : "read",
+      operation: plan ? "plan" : advance ? "advance" : job ? "job" : "read",
       phase, errorType: error instanceof Error ? error.name : "unknown",
     });
     return reply("ANGUS est momentanément inaccessible via AI HUB.", 502, cors, "ANGUS_UNAVAILABLE");

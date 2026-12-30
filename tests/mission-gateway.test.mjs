@@ -104,3 +104,16 @@ test("Cloudflare sans fetch_redirect_error accepte le mode manuel", async t => {
   assert.equal(result.status, 401);
   assert.equal((await result.json()).code, "UNAUTHORIZED");
 });
+
+test("job : transmet lancement et suivi sans changer les routes existantes", async t => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    calls.push([url, opts.method, opts.body]);
+    assert.equal(opts.headers.Authorization, "Bearer firebase-user-token");
+    return Response.json({ job: { id: "j1", status: "queued" } }, { status: opts.method === "POST" ? 202 : 200 });
+  });
+  assert.equal((await worker.fetch(request("/m-1/job", "POST", '{"retryStepId":"s1"}'), env)).status, 202);
+  assert.equal((await worker.fetch(request("/m-1/job"), env)).status, 200);
+  assert.equal((await worker.fetch(request("/m-1/job", "DELETE"), env)).status, 405);
+  assert.deepEqual(calls, [[upstream+"/m-1/job","POST",'{"retryStepId":"s1"}'],[upstream+"/m-1/job","GET",undefined]]);
+});
