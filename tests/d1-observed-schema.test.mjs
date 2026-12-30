@@ -264,6 +264,12 @@ test("Managed Tavily research requires explicit free consent and honors revocati
   assert.equal((await execute({action:"research-extract",urls:Array(4).fill("https://nasa.gov/moon")})).status,400);
   quota=true;
   assert.equal((await execute({action:"research-search",query:"Lune"})).status,429);
+  quota=false;
+  assert.equal((await cred("",{apiKey:"fake-free-key"})).status,201);
+  assert.equal((await cred("/test",{})).status,200);
+  assert.equal((await execute({action:"research-search",query:"Lune"})).status,403);
+  assert.equal((await grant("POST",{freeTierConfirmed:true})).status,200);
+  assert.equal((await execute({action:"research-search",query:"Lune"})).status,200);
   assert.equal((await grant("DELETE")).status,200);
   assert.deepEqual(await registry(),{state:"disabled"});
   const count=calls.length;
