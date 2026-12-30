@@ -1,0 +1,569 @@
+[
+  {
+    "name": "Wikipedia",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Wikidata",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Crossref",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "OpenAlex",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "arXiv",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Europe PMC",
+    "category": "Recherche et connaissances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Google Books",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Library",
+    "category": "Recherche et connaissances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "NASA",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "USGS",
+    "category": "Sciences et espace",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "GBIF",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "OpenAQ",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "World Bank",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "SpaceX",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "US Naval Observatory",
+    "category": "Sciences et espace",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Pexels",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Pixabay",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Openverse",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Freesound",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Wikimedia Commons",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Unsplash",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Internet Archive",
+    "category": "Images, vidéos et audio",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Nager.Date",
+    "category": "Famille et vie quotidienne",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "API Éducation",
+    "category": "Famille et vie quotidienne",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Open Agenda",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Prix des carburants",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Charge Map",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Transport.data.gouv.fr",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "OpenStreetMap",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open-Meteo Marine",
+    "category": "Famille et vie quotidienne",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "TheMealDB",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "USDA FoodData Central",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "CIQUAL",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Prices",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Beauty Facts",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Products Facts",
+    "category": "Cuisine et alimentation",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Frankfurter",
+    "category": "Budget et finances",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "Banque centrale européenne",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "INSEE",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "CoinGecko",
+    "category": "Budget et finances",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Géorisques",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "DVF",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Recherche d’entreprises",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "API Géo",
+    "category": "Immobilier et professionnel",
+    "priority": 1,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
+  },
+  {
+    "name": "data.gouv.fr",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "BOAMP",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Légifrance",
+    "category": "Immobilier et professionnel",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "TMDB",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "TVmaze",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "MusicBrainz",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "iTunes Search",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "RAWG",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Open Trivia DB",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "PokéAPI",
+    "category": "Culture et divertissement",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "GitHub API",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Hugging Face",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Cloudflare Radar",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Google PageSpeed",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "LanguageTool",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "LibreTranslate",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "QR Server",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "Microlink",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  },
+  {
+    "name": "RSS / Atom",
+    "category": "Outils techniques",
+    "priority": 2,
+    "enabled": false,
+    "review_status": "pending",
+    "cost_verified": false,
+    "connector_status": "not-implemented"
+  }
+]

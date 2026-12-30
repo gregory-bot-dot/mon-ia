@@ -7,6 +7,7 @@ on:
       - 'refactor/**'
       - 'fix/**'
       - 'feature/ai-hub-reliability'
+      - 'integration-public-apis'
   workflow_dispatch:
 
 permissions:

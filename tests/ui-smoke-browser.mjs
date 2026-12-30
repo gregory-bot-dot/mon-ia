@@ -11,7 +11,7 @@ try {
   const mock=`<script>
   const mockAuth={currentUser:{getIdToken:async()=>"fixture"},onAuthStateChanged(){}};
   window.firebase={apps:[{}],initializeApp(){},auth(){return mockAuth}};
-  let cloudflareGranted=true;
+  let cloudflareGranted=true,publicImported=false,publicTested=false;
   const chatRequests=[];
   window.fetch=async (url,options={})=>{
     const path=new URL(url).pathname;
@@ -25,6 +25,9 @@ try {
       else throw Error("unexpected grant method");
       return Response.json({success:true,verified:true,granted:cloudflareGranted});
     }
+    if(path.endsWith("/public-apis/import")){publicImported=true;return Response.json({success:true,added:10});}
+    if(path.endsWith("/public-apis/test")){publicTested=true;return Response.json({success:true,result_count:5});}
+    if(path==="/api/v1/services"&&publicImported)return Response.json({services:[{id:"fixture:builtin:public-api-wikipedia",source:"builtin",external_id:"public-api-wikipedia",name:"Wikipedia",category:"Recherche",auth_type:"none",review_status:"discovered",listed_health:publicTested?1:null,raw_json:'{"cost_tier":"free-tier"}'}]});
     const models=[{model:"openai/gpt-oss-120b",state:"observed_success",usage:{attempts:2,successes:2,rateLimits:0,usageSamples:0}}];
     const mock=path.endsWith("supervision")?{available:true,dayUtc:"2026-12-29",generatedAtMs:Date.now(),connections:[{name:"Groq",labels:["Clé Worker Groq"],models,usageAvailable:true,healthAvailable:true},{name:"OpenRouter",labels:["Clé Worker chat"],models,usageAvailable:true,healthAvailable:true}]}:path.endsWith("discovery")?{workersAIEnabled:true,workersAIAngusGrantAvailable:true,workersAIAngusGranted:cloudflareGranted,reviewedOn:"2026-12-29",providers:[]}:path.endsWith("providers")?{providers:[{id:"groq",name:"Groq",status:"active"},{id:"openrouter",name:"OpenRouter",status:"active"}],models:[],credentials:[],runtimeCredentials:[]}: {services:[]};
     return new Response(JSON.stringify(mock),{headers:{"Content-Type":"application/json"}});
@@ -52,6 +55,17 @@ try {
     check(document.documentElement.scrollWidth<=innerWidth,"horizontal overflow");
     document.querySelector('#externalServicesPanel > .registry-tabs button:nth-child(2)').click();
     check(visible(document.querySelector("#registryServices")),"services hidden");
+    document.querySelector("#registryAddService details").open=true;
+    document.querySelector(".public-api-import").click();
+    await new Promise(r=>setTimeout(r,150));
+    check(publicImported,"public API import not called");
+    check(!!document.querySelector("[data-public-test]"),"public API test missing");
+    check(!document.querySelector("[data-review=verified]"),"unverified public API review enabled");
+    document.querySelector("[data-public-test]").click();
+    await new Promise(r=>setTimeout(r,150));
+    check(publicTested,"public API test not called");
+    check(!!document.querySelector("[data-review=verified]"),"tested public API cannot be validated");
+
     document.querySelector('#externalServicesPanel > .registry-tabs button:first-child').click();
     window.showProviderPage("catalog");
     check(!document.querySelector("#providerDiscoveryContent .workers-angus-grant"),"grant controls in discovery catalogue");
