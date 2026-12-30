@@ -1,3 +1,4 @@
+import {findTavilyCredential} from "./service-credentials.js";
 import {handleOwnerTools} from "./service-tools.js";
 // AI HUB — découverte et registre des services API non-IA.
 function out(data,status=200,cors={}) {
@@ -42,9 +43,20 @@ export async function handleServiceManagement(request,env,auth,cors) {
   const grantMatch=url.pathname.match(/^\/api\/v1\/services\/([^/]+)\/angus-access$/);
   if (grantMatch && ["POST","DELETE"].includes(request.method)) {
     const serviceId=decodeURIComponent(grantMatch[1]);
-    const owned=await env.DB.prepare("SELECT id FROM ai_external_services WHERE id=? AND owner_user_id=? AND review_status='verified'").bind(serviceId,userId).first();
+    const owned=await env.DB.prepare("SELECT id,source,external_id FROM ai_external_services WHERE id=? AND owner_user_id=? AND review_status='verified'").bind(serviceId,userId).first();
     if (!owned) return out({error:"Seuls tes services vérifiés peuvent être autorisés pour ANGUS."},403,cors);
     if (request.method==="POST") {
+      if(owned.source==="builtin"&&owned.external_id==="tavily"){
+        let body;try{body=await request.json();}catch{return out({error:"Confirme le forfait Tavily gratuit sans dépassements payants."},400,cors);}
+        if(body?.freeTierConfirmed!==true)return out({error:"Confirme le forfait Tavily gratuit sans dépassements payants."},400,cors);
+        const credential=await findTavilyCredential(env.DB,userId);
+        if(!credential||credential.status!=="active"||credential.last_test_status!=="success"||credential.encryption_version!==1)return out({error:"Teste d’abord la connexion Tavily dans AI HUB."},409,cors);
+        await env.DB.batch([
+          env.DB.prepare("UPDATE ai_external_services SET raw_json=json_set(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.angus_research_enabled',1) WHERE id=? AND owner_user_id=?").bind(serviceId,userId),
+          env.DB.prepare("INSERT INTO ai_application_service_grants (id,app_id,service_id,enabled) VALUES (?,'angus',?,1) ON CONFLICT(app_id,service_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind("angus:"+serviceId,serviceId)
+        ]);
+        return out({success:true,angus_enabled:true,managed_research:true},200,cors);
+      }
       await env.DB.prepare("INSERT INTO ai_application_service_grants (id,app_id,service_id,enabled) VALUES (?,'angus',?,1) ON CONFLICT(app_id,service_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind("angus:"+serviceId,serviceId).run();
       return out({success:true,angus_enabled:true},200,cors);
     }
