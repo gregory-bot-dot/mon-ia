@@ -23,7 +23,7 @@ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
 function fixture(t) {
   const sqlite=new DatabaseSync(":memory:");t.after(()=>sqlite.close());
   sqlite.exec("PRAGMA foreign_keys=ON;"+legacyDDL);
-  return {sqlite,db:{prepare(sql){return {run:async()=>sqlite.prepare(sql).run(),bind(...args){return {
+  return {sqlite,db:{async batch(statements){sqlite.exec("BEGIN");try {const results=[];for(const statement of statements)results.push(await statement.run());sqlite.exec("COMMIT");return results;}catch(e){sqlite.exec("ROLLBACK");throw e;}},prepare(sql){return {all:async()=>({results:sqlite.prepare(sql).all()}),run:async()=>sqlite.prepare(sql).run(),bind(...args){return {
     first:async()=>sqlite.prepare(sql).get(...args),
     all:async()=>({results:sqlite.prepare(sql).all(...args)}),
     run:async()=>sqlite.prepare(sql).run(...args),
@@ -229,4 +229,44 @@ test("New Tavily credential registers against actual owner catalog FK and tests 
   assert.equal((await request("/test","POST",{})).status,200);
   assert.equal((await findTavilyCredential(db,owner)).last_test_status,"success");
   assert.equal(sqlite.prepare("SELECT count(*) AS n FROM ai_application_service_grants").get().n,0);
+});
+
+test("Managed Tavily research requires explicit free consent and honors revocation and quota",async t=>{
+  const {handleServiceCredentialManagement}=await import("../service-credentials.js");
+  const {handleServiceManagement}=await import("../service-management.js");
+  const {sqlite,db}=fixture(t);sqlite.exec(read("docs/sql/repair-legacy-service-credentials.sql"));
+  const owner="research-owner",id=owner+":builtin:tavily",env={DB:db,AI_HUB_CREDENTIAL_ENCRYPTION_KEY:"test-only-secret-at-least-32-characters"},auth={user:{localId:owner}};
+  const cred=(suffix,body)=>handleServiceCredentialManagement(new Request("https://hub.example/api/v1/service-credentials/tavily"+suffix,{method:"POST",body:JSON.stringify(body)}),env,auth,{});
+  const grant=(method,body)=>handleServiceManagement(new Request("https://hub.example/api/v1/services/"+encodeURIComponent(id)+"/angus-access",{method,...(body===undefined?{}:{body:JSON.stringify(body)})}),env,auth,{});
+  const registry=async()=> (await (await handleApplicationServiceAccess(new Request("https://hub.example/api/v1/apps/angus/services"),env,{})).json()).managed_tavily;
+  const execute=body=>handleApplicationServiceAccess(new Request("https://hub.example/api/v1/apps/angus/services/execute",{method:"POST",body:JSON.stringify({service_id:id,...body})}),env,{});
+  const calls=[];let quota=false;
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    assert.equal(options.headers.Authorization,"Bearer fake-free-key");
+    const payload=JSON.parse(options.body);assert.equal(payload.api_key,undefined);
+    calls.push({url,payload});
+    if(quota)return new Response("",{status:429});
+    return Response.json({results:[]});
+  });
+  assert.equal((await cred("",{apiKey:"fake-free-key"})).status,201);
+  assert.deepEqual(await registry(),{state:"not_configured"});
+  assert.equal((await grant("POST",{})).status,400);
+  assert.equal((await grant("POST",{freeTierConfirmed:true})).status,409);
+  assert.equal((await cred("/test",{})).status,200);
+  assert.equal((await grant("POST",{freeTierConfirmed:true})).status,200);
+  assert.deepEqual(await registry(),{state:"enabled",service_id:id});
+  assert.equal((await execute({action:"research-search",query:"Lune",include_domains:["nasa.gov"]})).status,200);
+  assert.equal(calls.at(-1).payload.max_results,3);
+  assert.equal(calls.at(-1).payload.search_depth,"basic");
+  assert.deepEqual(calls.at(-1).payload.include_domains,["nasa.gov"]);
+  assert.equal((await execute({action:"research-extract",urls:["https://nasa.gov/moon"]})).status,200);
+  assert.equal(calls.at(-1).url,"https://api.tavily.com/extract");
+  assert.equal((await execute({action:"research-extract",urls:Array(4).fill("https://nasa.gov/moon")})).status,400);
+  quota=true;
+  assert.equal((await execute({action:"research-search",query:"Lune"})).status,429);
+  assert.equal((await grant("DELETE")).status,200);
+  assert.deepEqual(await registry(),{state:"disabled"});
+  const count=calls.length;
+  assert.equal((await execute({action:"research-search",query:"Lune"})).status,403);
+  assert.equal(calls.length,count);
 });
