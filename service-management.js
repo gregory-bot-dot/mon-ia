@@ -52,7 +52,7 @@ export async function handleServiceManagement(request,env,auth,cors) {
         const credential=await findTavilyCredential(env.DB,userId);
         if(!credential||credential.status!=="active"||credential.last_test_status!=="success"||credential.encryption_version!==1)return out({error:"Teste d’abord la connexion Tavily dans AI HUB."},409,cors);
         await env.DB.batch([
-          env.DB.prepare("UPDATE ai_external_services SET raw_json=json_set(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.angus_research_enabled',1) WHERE id=? AND owner_user_id=?").bind(serviceId,userId),
+          env.DB.prepare("UPDATE ai_external_services SET raw_json=json_set(CASE WHEN json_valid(raw_json) THEN raw_json ELSE '{}' END,'$.angus_research_enabled',1,'$.angus_research_credential_id',?) WHERE id=? AND owner_user_id=?").bind(credential.id,serviceId,userId),
           env.DB.prepare("INSERT INTO ai_application_service_grants (id,app_id,service_id,enabled) VALUES (?,'angus',?,1) ON CONFLICT(app_id,service_id) DO UPDATE SET enabled=1,updated_at=CURRENT_TIMESTAMP").bind("angus:"+serviceId,serviceId)
         ]);
         return out({success:true,angus_enabled:true,managed_research:true},200,cors);
