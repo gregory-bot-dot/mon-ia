@@ -46,3 +46,21 @@ test("Bound actual body and reject unknown action",async()=>{
   await assert.rejects(readToolBody(req("/test",{text:"x".repeat(200)}),50),{status:413});
   assert.equal((await handleApplicationServiceAccess(req("/api/v1/apps/angus/services/execute",{service_id:"t",action:"unknown"}),{DB:db({source:"builtin",external_id:"tavily"})},{})).status,400);
 });
+test("Network, redirects and malformed JSON provide distinct safe diagnostics",async t=>{
+  let scenario=0;
+  t.mock.method(globalThis,"fetch",async()=>{if(scenario===0)throw new Error("sensitive secret");if(scenario===1)return new Response("",{status:302,headers:{Location:"https://private.example"}});if(scenario===2)return new Response("html",{status:200});return new Response("",{status:403});});
+  const expected=["TAVILY_NETWORK","TAVILY_REDIRECT","INVALID_RESULT","TAVILY_AUTH"];
+  for(scenario=0;scenario<4;scenario++)await assert.rejects(extractPublicPages({urls:["https://nasa.gov/"]}),{code:expected[scenario]});
+});
+test("Registered free mode requires explicit confirmation, owner key, and never retries",async t=>{
+  const user={aiHubSession:true,user:{localId:"u"}},body={mode:"registered-free",urls:["https://nasa.gov/"]};let calls=0;
+  t.mock.method(globalThis,"fetch",async(_url,options)=>{calls++;assert.equal(options.headers.Authorization,"Bearer test-only");assert.equal(options.headers["X-Tavily-Access-Mode"],undefined);return new Response("",{status:429});});
+  const path="/api/v1/services/tools/extract";
+  assert.equal((await handleOwnerTools(req(path,body),{},user,{})).status,403);
+  assert.equal((await handleOwnerTools(req(path,{...body,free_confirmed:true}),{DB:db(null)},user,{})).status,403);
+  const secret="test-key-storage-secret-32-characters",raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret)),key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt"]),iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode("test-only"));
+  const row={encrypted_api_key:Buffer.from(iv).toString("base64")+":"+Buffer.from(encrypted).toString("base64"),encryption_version:1};
+  const env={AI_HUB_CREDENTIAL_ENCRYPTION_KEY:secret,DB:{prepare(sql){assert.match(sql,/owner_user_id=\?/);assert.match(sql,/last_test_status='success'/);return {bind(owner){assert.equal(owner,"u");return {first:async()=>row}}}}}};
+  assert.equal((await handleOwnerTools(req(path,{...body,free_confirmed:true}),env,user,{})).status,429);
+  assert.equal(calls,1);
+});

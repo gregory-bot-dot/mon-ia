@@ -1,3 +1,4 @@
+import {decryptServiceCredential} from "./service-credentials.js";
 // Fixed, narrowly scoped adapters. No arbitrary outbound fetch, storage or LLM generation.
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_BODY = Math.ceil(MAX_FILE / 3) * 4 + 8192;
@@ -37,21 +38,29 @@ function publicUrl(input){
   }catch{return null;}
 }
 function clip(text,max=MAX_TEXT){return {content:text.slice(0,max),truncated:text.length>max};}
-export async function extractPublicPages(body) {
+export async function extractPublicPages(body,apiKey=null) {
   if(!Array.isArray(body.urls)||body.urls.length<1||body.urls.length>5)fail(400,"INVALID_URL","Fournis entre 1 et 5 URL HTTPS publiques.");
   const urls=[...new Set(body.urls.map(publicUrl))];
   if(urls.includes(null))fail(400,"INVALID_URL","Seules les URL HTTPS publiques sans identifiants sont acceptées.");
-  // Explicit keyless mode only: no billed key and no retry with another account.
+  // The chosen mode is explicit; never automatically retry with another account.
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),22000);
   try{
-    const upstream=await fetch("https://api.tavily.com/extract",{method:"POST",redirect:"error",headers:{"Content-Type":"application/json","X-Tavily-Access-Mode":"keyless"},body:JSON.stringify({urls,extract_depth:"basic",format:"markdown",include_images:false}),signal:controller.signal});
+    let upstream;
+    try{
+      upstream=await fetch("https://api.tavily.com/extract",{method:"POST",redirect:"manual",headers:{"Content-Type":"application/json",Accept:"application/json",...(apiKey?{Authorization:"Bearer "+apiKey}:{"X-Tavily-Access-Mode":"keyless"})},body:JSON.stringify({urls,extract_depth:"basic",format:"markdown",include_images:false}),signal:controller.signal});
+    }catch(error){
+      if(controller.signal.aborted)fail(504,"TIMEOUT","Délai Tavily Extract dépassé.");
+      fail(502,"TAVILY_NETWORK","Impossible de joindre Tavily Extract depuis AI HUB (réseau).");
+    }
+    if(upstream.status>=300&&upstream.status<400)fail(502,"TAVILY_REDIRECT","Tavily a retourné une redirection HTTP "+upstream.status+" non suivie.");
+    if([401,403].includes(upstream.status))fail(502,"TAVILY_AUTH",apiKey?"Tavily a refusé la clé enregistrée.":"Tavily a refusé l’accès sans clé (HTTP "+upstream.status+").");
     if([402,429,432,433].includes(upstream.status))fail(429,"FREE_LIMIT","Limite gratuite Tavily Extract atteinte. Aucun autre compte ne sera appelé.");
     if(!upstream.ok)fail(502,"EXTRACT_UNAVAILABLE","Tavily Extract indisponible (HTTP "+upstream.status+").");
-    const data=await upstream.json();
-    if(!Array.isArray(data.results))fail(502,"INVALID_RESULT","Réponse Tavily invalide.");
+    let data;try{data=await upstream.json();}catch{fail(502,"INVALID_RESULT","Tavily a répondu, mais le contenu n’est pas du JSON valide.");}
+    if(!Array.isArray(data?.results))fail(502,"INVALID_RESULT","Réponse Tavily invalide.");
     const results=data.results.filter(item=>urls.includes(publicUrl(item?.url))&&typeof item.raw_content==="string"&&item.raw_content.trim()).slice(0,5).map(item=>({url:publicUrl(item.url),title:String(item.title||"").slice(0,300),...clip(item.raw_content,20000)}));
     const failed=urls.filter(url=>!results.some(item=>item.url===url));
-    return {success:results.length>0,service:"tavily",action:"extract",mode:"keyless",results,failed_urls:failed};
+    return {success:results.length>0,service:"tavily",action:"extract",mode:apiKey?"registered-free":"keyless",results,failed_urls:failed};
   }catch(error){if(error instanceof ToolError)throw error;if(controller.signal.aborted)fail(504,"TIMEOUT","Délai Tavily Extract dépassé.");throw error;}
   finally{clearTimeout(timer);}
 }
@@ -89,9 +98,14 @@ export async function handleOwnerTools(request,env,auth,cors){
   const owner=auth.user.localId;
   try{
     if(path==="/api/v1/services/tools/extract"){
-      // Direct owner use is explicitly keyless. A registered credential is not
-      // needed; ANGUS still requires an enabled verified service grant.
-      return toolReply(await extractPublicPages(await readToolBody(request,16384)),200,cors);
+      const body=await readToolBody(request,16384);
+      if(body.mode===undefined||body.mode==="keyless")return toolReply(await extractPublicPages(body),200,cors);
+      if(body.mode!=="registered-free"||body.free_confirmed!==true)fail(403,"FREE_PLAN_REQUIRED","Confirme que ta connexion Tavily est gratuite et sans facturation au-delà du quota.");
+      const row=await env.DB?.prepare("SELECT encrypted_api_key,encryption_version FROM ai_service_credentials WHERE owner_user_id=? AND service_id='tavily' AND status='active' AND last_test_status='success' LIMIT 1").bind(owner).first();
+      if(!row||row.encryption_version!==1)fail(403,"TAVILY_KEY_NOT_VERIFIED","Aucune clé Tavily active et testée dans AI HUB. La recherche d’ANGUS peut avoir sa propre clé.");
+      let key;try{key=await decryptServiceCredential(row.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);}catch{fail(503,"TAVILY_KEY_UNAVAILABLE","Impossible de lire la clé Tavily chiffrée.");
+      }
+      return toolReply(await extractPublicPages(body,key),200,cors);
     }
     if(path==="/api/v1/services/tools/document")return toolReply(await convertDocument(env,await readToolBody(request)),200,cors);
     if(path==="/api/v1/services/tools/register-document"){
