@@ -116,8 +116,13 @@ export async function executePublicApi(db,id,body={},fetcher=fetch){
   const spec=requestSpec(api,body); // Validate before taking lease or contacting the network.
   const release=await acquirePublicApi(db,api);let delay=id==="arxiv"?3000:1000;
   const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  let stage="connection";
   try{
-    const response=await fetcher(spec.url,{method:"GET",redirect:"error",headers:{Accept:spec.xml?"application/atom+xml":"application/json","User-Agent":USER_AGENT},signal:controller.signal});
+    // Workers compatibility dates before 2026-12-22 do not enable redirect:"error".
+    // Manual mode works on the deployed runtime; reject every 3xx without following Location.
+    const response=await fetcher(spec.url,{method:"GET",redirect:"manual",headers:{Accept:spec.xml?"application/atom+xml":"application/json","User-Agent":USER_AGENT},signal:controller.signal});
+    stage="response";
+    if(response.status>=300&&response.status<400)throw new PublicApiError(502,"UPSTREAM_REDIRECT","Le service externe a renvoyé une redirection HTTP "+response.status+" ; elle n’a pas été suivie.");
     if([402,429].includes(response.status)){
       const header=response.headers.get("retry-after"),seconds=Number(header);
       const retry=header&&Number.isFinite(seconds)?seconds*1000:Date.parse(header)-Date.now();
@@ -128,6 +133,11 @@ export async function executePublicApi(db,id,body={},fetcher=fetch){
     const text=await boundedResponse(response);
     let parsed;try{parsed=spec.xml?text:JSON.parse(text);}catch{bad();}
     return {success:true,service:id,results:spec.map(parsed),documentation_url:api.docs,retrieved_at:new Date().toISOString()};
-  }catch(e){if(e instanceof PublicApiError)throw e;throw new PublicApiError(controller.signal.aborted?504:502,controller.signal.aborted?"TIMEOUT":"UPSTREAM_ERROR","Service externe indisponible.");}
+  }catch(e){
+    if(e instanceof PublicApiError)throw e;
+    if(controller.signal.aborted)throw new PublicApiError(504,"TIMEOUT","Délai de réponse du service externe dépassé (12 s).");
+    if(stage==="connection")throw new PublicApiError(502,"UPSTREAM_NETWORK","Connexion réseau au service externe impossible depuis AI HUB.");
+    throw new PublicApiError(502,"INVALID_RESULT","Réponse externe illisible ou inattendue.");
+  }
   finally{clearTimeout(timer);try{await release(delay);}catch{/* the original lease expires automatically */}}
 }

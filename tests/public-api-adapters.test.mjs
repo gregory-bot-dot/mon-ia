@@ -33,7 +33,7 @@ for(const api of PUBLIC_APIS)test(api.name+" fixed endpoint and parsed results",
   const {db}=fixture(t);let calls=0;
   const result=await executePublicApi(db,api.id,{...api.example,url:"https://attacker.example",api_key:"never-send-this"},async (url,options)=>{
     calls++;assert.equal(new URL(url).hostname,new URL(api.endpoint).hostname);
-    assert.equal(options.method,"GET");assert.equal(options.redirect,"error");
+    assert.equal(options.method,"GET");assert.equal(options.redirect,"manual");
     assert.equal(options.headers.Authorization,undefined);assert.ok(!url.includes("attacker"));assert.ok(!url.includes("never-send"));
     if(api.id==="arxiv")return new Response(data.arxiv);
     return Response.json(data[api.id]);
@@ -89,4 +89,27 @@ test("Explicit import, no duplicates, owner test and review before ANGUS grant",
   assert.equal((await execute({service_id:id,query:"moon"})).status,200);
   assert.equal((await post(p+"/angus-access",{},auth,"DELETE")).status,200);
   assert.equal((await execute({service_id:id,query:"moon"})).status,403);
+});
+
+test("Workers legacy redirect mode stays compatible and never follows upstream redirects",async t=>{
+  const {db,sqlite}=fixture(t);let calls=0;
+  const legacyFetch=async(_url,options)=>{
+    calls++;
+    if(options.redirect==="error")throw new TypeError("Invalid redirect value");
+    assert.equal(options.redirect,"manual");
+    return Response.json(data.wikipedia);
+  };
+  assert.equal((await executePublicApi(db,"wikipedia",{query:"Lune"},legacyFetch)).results[0].title,"Lune");
+  sqlite.exec("DELETE FROM ai_public_api_limits");
+  await assert.rejects(executePublicApi(db,"wikipedia",{query:"Lune"},async(_url,options)=>{
+    calls++;assert.equal(options.redirect,"manual");
+    return new Response(null,{status:302,headers:{Location:"https://attacker.example"}});
+  }),{status:502,code:"UPSTREAM_REDIRECT"});
+  assert.equal(calls,2);
+});
+test("Network failure and upstream HTTP errors stay distinct",async t=>{
+  const {db,sqlite}=fixture(t);
+  await assert.rejects(executePublicApi(db,"wikipedia",{query:"Lune"},async()=>{throw new TypeError("private debug details");}),{status:502,code:"UPSTREAM_NETWORK"});
+  sqlite.exec("DELETE FROM ai_public_api_limits");
+  await assert.rejects(executePublicApi(db,"wikipedia",{query:"Lune"},async()=>new Response(null,{status:403})),{status:502,code:"UPSTREAM_ERROR"});
 });
