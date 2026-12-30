@@ -1,4 +1,4 @@
-import {decryptServiceCredential} from "./service-credentials.js";
+import {decryptServiceCredential,findTavilyCredential} from "./service-credentials.js";
 // Fixed, narrowly scoped adapters. No arbitrary outbound fetch, storage or LLM generation.
 const MAX_FILE = 2 * 1024 * 1024;
 const MAX_BODY = Math.ceil(MAX_FILE / 3) * 4 + 8192;
@@ -101,8 +101,8 @@ export async function handleOwnerTools(request,env,auth,cors){
       const body=await readToolBody(request,16384);
       if(body.mode===undefined||body.mode==="keyless")return toolReply(await extractPublicPages(body),200,cors);
       if(body.mode!=="registered-free"||body.free_confirmed!==true)fail(403,"FREE_PLAN_REQUIRED","Confirme que ta connexion Tavily est gratuite et sans facturation au-delà du quota.");
-      const row=await env.DB?.prepare("SELECT encrypted_api_key,encryption_version FROM ai_service_credentials WHERE owner_user_id=? AND service_id='tavily' AND status='active' AND last_test_status='success' LIMIT 1").bind(owner).first();
-      if(!row||row.encryption_version!==1)fail(403,"TAVILY_KEY_NOT_VERIFIED","Aucune clé Tavily active et testée dans AI HUB. La recherche d’ANGUS peut avoir sa propre clé.");
+      const row=await findTavilyCredential(env.DB,owner);
+      if(!row||row.encryption_version!==1||row.status!=="active"||row.last_test_status!=="success")fail(403,"TAVILY_KEY_NOT_VERIFIED","Aucune clé Tavily active et testée dans AI HUB. La recherche d’ANGUS peut avoir sa propre clé.");
       let key;try{key=await decryptServiceCredential(row.encrypted_api_key,env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);}catch{fail(503,"TAVILY_KEY_UNAVAILABLE","Impossible de lire la clé Tavily chiffrée.");
       }
       return toolReply(await extractPublicPages(body,key),200,cors);
