@@ -1,5 +1,6 @@
 import {findTavilyCredential} from "./service-credentials.js";
-import {handleOwnerTools} from "./service-tools.js";
+import {handleOwnerTools,readToolBody,toolError} from "./service-tools.js";
+import {PUBLIC_APIS,publicId,publicServiceId,findPublicApi,executePublicApi,PublicApiError} from "./public-api-adapters.js";
 // AI HUB — découverte et registre des services API non-IA.
 function out(data,status=200,cors={}) {
   return new Response(JSON.stringify(data),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
@@ -20,6 +21,32 @@ export async function handleServiceManagement(request,env,auth,cors) {
     } catch { return out({error:"Registre API indisponible. Applique d'abord la migration D1 0002."},503,cors); }
   }
 
+  // Explicit import of the selected starter pack; no automatic discovery or grants.
+  if(request.method==="POST" && url.pathname==="/api/v1/services/public-apis/import"){
+    if(auth?.aiHubSession!==true)return out({error:"Session AI HUB requise."},403,cors);
+    try{
+      const inserts=PUBLIC_APIS.map(api=>env.DB.prepare(
+        "INSERT OR IGNORE INTO ai_external_services (id,owner_user_id,source,external_id,name,category,description,documentation_url,auth_type,review_status,raw_json) SELECT ?,?,'builtin',?,?,?, ?,?,'none','discovered',? WHERE NOT EXISTS (SELECT 1 FROM ai_external_services WHERE owner_user_id=? AND (lower(trim(name))=lower(?) OR (source='builtin' AND external_id=?)))"
+      ).bind(userId+":builtin:"+publicId(api.id),userId,publicId(api.id),api.name,api.category,api.description,api.docs,JSON.stringify({endpoint:api.endpoint,cost_tier:"free-tier",public_api:true,example:api.example}),userId,api.name,publicId(api.id)));
+      const results=await env.DB.batch(inserts);
+      return out({success:true,added:results.reduce((n,r)=>n+Number(r.meta?.changes||0),0),total:PUBLIC_APIS.length},200,cors);
+    }catch{return out({error:"Import du catalogue impossible."},503,cors);}
+  }
+  if(request.method==="POST" && url.pathname==="/api/v1/services/public-apis/test"){
+    if(auth?.aiHubSession!==true)return out({error:"Session AI HUB requise."},403,cors);
+    let body;try{body=await readToolBody(request,4096);}catch(error){return toolError(error,cors);}
+    const serviceId=typeof body.service_id==="string"?body.service_id.slice(0,200):"";
+    try{
+      const service=await env.DB.prepare("SELECT id,source,external_id FROM ai_external_services WHERE id=? AND owner_user_id=? AND review_status<>'rejected'").bind(serviceId,userId).first();
+      const id=publicServiceId(service);
+      if(!id)return out({error:"Service public introuvable."},404,cors);
+      const data=await executePublicApi(env.DB,id,findPublicApi(id).example);
+      if(!data.results.length)return out({error:"Le test n’a retourné aucun résultat. Réessaie plus tard."},502,cors);
+      await env.DB.prepare("UPDATE ai_external_services SET listed_health=1 WHERE id=? AND owner_user_id=?").bind(serviceId,userId).run();
+      return out({success:true,result_count:data.results.length,sample:data.results.slice(0,1)},200,cors);
+    }catch(error){return error instanceof PublicApiError?out({error:error.message,code:error.code},error.status,cors):out({error:"Test du service impossible."},503,cors);}
+  }
+
   if (request.method==="POST" && url.pathname==="/api/v1/services/manual") {
     let body; try { body=await request.json(); } catch { return out({error:"JSON invalide."},400,cors); }
     const name=safeText(body.name,160),category=safeText(body.category,100),description=safeText(body.description,1200);
@@ -36,7 +63,14 @@ export async function handleServiceManagement(request,env,auth,cors) {
     let body; try { body=await request.json(); } catch { return out({error:"JSON invalide."},400,cors); }
     const status=body.status;
     if (!["verified","rejected"].includes(status)) return out({error:"Statut de validation invalide."},400,cors);
-    const result=await env.DB.prepare("UPDATE ai_external_services SET review_status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(status,decodeURIComponent(match[1]),userId).run();
+    const serviceId=decodeURIComponent(match[1]);
+    // Fixed public APIs require a successful connection test AND explicit review.
+    if(status==="verified"&&serviceId.startsWith(userId+":builtin:public-api-")){
+      if(auth?.aiHubSession!==true)return out({error:"Session AI HUB requise."},403,cors);
+      const tested=await env.DB.prepare("SELECT listed_health FROM ai_external_services WHERE id=? AND owner_user_id=?").bind(serviceId,userId).first();
+      if(Number(tested?.listed_health)!==1)return out({error:"Teste d’abord cette API publique et vérifie ses conditions d’utilisation."},409,cors);
+    }
+    const result=await env.DB.prepare("UPDATE ai_external_services SET review_status=?,reviewed_at=CURRENT_TIMESTAMP WHERE id=? AND owner_user_id=?").bind(status,serviceId,userId).run();
     if (!result.meta?.changes) return out({error:"Service introuvable."},404,cors);
     return out({success:true,review_status:status},200,cors);
   }

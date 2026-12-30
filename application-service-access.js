@@ -1,3 +1,4 @@
+import {publicServiceId,executePublicApi,PublicApiError} from "./public-api-adapters.js";
 import {findTavilyCredential} from "./service-credentials.js";
 import {readToolBody,toolError,extractPublicPages,convertDocument} from "./service-tools.js";
 // Server-to-server access for services explicitly granted to ANGUS.
@@ -87,6 +88,11 @@ export async function handleApplicationServiceAccess(request,env,cors) {
     service=await env.DB.prepare("SELECT s.id,s.name,s.source,s.external_id,s.owner_user_id,s.raw_json FROM ai_application_service_grants g JOIN ai_external_services s ON s.id=g.service_id WHERE s.id=? AND g.app_id='angus' AND g.enabled=1 AND s.review_status='verified' LIMIT 1").bind(serviceId).first();
   } catch { return out({error:"Vérification des autorisations impossible."},503,cors); }
   if(!service) return out({error:"Service non autorisé pour ANGUS."},403,cors);
+  const publicId=publicServiceId(service);
+  if(publicId){
+    try{return out(await executePublicApi(env.DB,publicId,body),200,cors);}
+    catch(error){return error instanceof PublicApiError?out({error:error.message,code:error.code},error.status,cors):out({error:"Service public indisponible."},502,cors);}
+  }
   if(service.source==="manual") {
     try {
       const result=await executeManualService(service,body);

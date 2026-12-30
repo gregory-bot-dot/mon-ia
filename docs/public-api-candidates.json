@@ -5,7 +5,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Wikidata",
@@ -13,7 +14,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Crossref",
@@ -21,7 +23,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "OpenAlex",
@@ -29,7 +32,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "arXiv",
@@ -37,7 +41,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Europe PMC",
@@ -45,7 +50,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Google Books",
@@ -53,7 +59,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Library",
@@ -61,7 +68,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "NASA",
@@ -69,7 +77,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "USGS",
@@ -77,7 +86,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "GBIF",
@@ -85,7 +95,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "OpenAQ",
@@ -93,7 +104,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "World Bank",
@@ -101,7 +113,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "SpaceX",
@@ -109,7 +122,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "US Naval Observatory",
@@ -117,7 +131,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Pexels",
@@ -125,7 +140,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Pixabay",
@@ -133,7 +149,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Openverse",
@@ -141,7 +158,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Freesound",
@@ -149,7 +167,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Wikimedia Commons",
@@ -157,7 +176,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Unsplash",
@@ -165,7 +185,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Internet Archive",
@@ -173,7 +194,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Nager.Date",
@@ -181,7 +203,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "API Éducation",
@@ -189,7 +212,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Open Agenda",
@@ -197,7 +221,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Prix des carburants",
@@ -205,7 +230,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Charge Map",
@@ -213,7 +239,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Transport.data.gouv.fr",
@@ -221,7 +248,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "OpenStreetMap",
@@ -229,7 +257,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open-Meteo Marine",
@@ -237,7 +266,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "TheMealDB",
@@ -245,7 +275,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "USDA FoodData Central",
@@ -253,7 +284,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "CIQUAL",
@@ -261,7 +293,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Prices",
@@ -269,7 +302,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Beauty Facts",
@@ -277,7 +311,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Products Facts",
@@ -285,7 +320,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Frankfurter",
@@ -293,7 +329,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "Banque centrale européenne",
@@ -301,7 +338,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "INSEE",
@@ -309,7 +347,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "CoinGecko",
@@ -317,7 +356,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Géorisques",
@@ -325,7 +365,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "DVF",
@@ -333,7 +374,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Recherche d’entreprises",
@@ -341,7 +383,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "API Géo",
@@ -349,7 +392,8 @@
     "priority": 1,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "implemented-in-branch"
   },
   {
     "name": "data.gouv.fr",
@@ -357,7 +401,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "BOAMP",
@@ -365,7 +410,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Légifrance",
@@ -373,7 +419,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "TMDB",
@@ -381,7 +428,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "TVmaze",
@@ -389,7 +437,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "MusicBrainz",
@@ -397,7 +446,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "iTunes Search",
@@ -405,7 +455,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "RAWG",
@@ -413,7 +464,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Open Trivia DB",
@@ -421,7 +473,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "PokéAPI",
@@ -429,7 +482,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "GitHub API",
@@ -437,7 +491,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Hugging Face",
@@ -445,7 +500,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Cloudflare Radar",
@@ -453,7 +509,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Google PageSpeed",
@@ -461,7 +518,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "LanguageTool",
@@ -469,7 +527,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "LibreTranslate",
@@ -477,7 +536,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "QR Server",
@@ -485,7 +545,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "Microlink",
@@ -493,7 +554,8 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   },
   {
     "name": "RSS / Atom",
@@ -501,6 +563,7 @@
     "priority": 2,
     "enabled": false,
     "review_status": "pending",
-    "cost_verified": false
+    "cost_verified": false,
+    "connector_status": "not-implemented"
   }
 ]
