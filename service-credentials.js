@@ -44,6 +44,19 @@ export async function decryptServiceCredential(value, secret) {
   const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(iv) }, key, unb64(data));
   return new TextDecoder().decode(clear);
 }
+// Production D1 has a foreign key to ai_external_services. Use the actual
+// owner's catalog ID, while accepting historic credentials keyed by "tavily".
+export async function findTavilyCredential(db,owner){
+  if(!db)return null;
+  return await db.prepare("SELECT id,service_id,key_last4,status,last_tested_at,last_test_status,encrypted_api_key,encryption_version FROM ai_service_credentials WHERE owner_user_id=? AND (service_id='tavily' OR service_id IN (SELECT id FROM ai_external_services WHERE owner_user_id=? AND source='builtin' AND external_id='tavily')) ORDER BY CASE WHEN service_id='tavily' THEN 1 ELSE 0 END,updated_at DESC LIMIT 1").bind(owner,owner).first();
+}
+async function ensureTavilyCatalog(db,owner){
+  const id=owner+":builtin:tavily";
+  await db.prepare("INSERT OR IGNORE INTO ai_external_services (id,owner_user_id,source,external_id,name,category,description,website_url,documentation_url,auth_type,review_status,raw_json) VALUES (?,?,'builtin','tavily','Tavily','Recherche Internet','Recherche web et extraction de pages via Tavily.','https://tavily.com/','https://docs.tavily.com/','api_key','verified',?)").bind(id,owner,JSON.stringify({cost_tier:"free-tier"})).run();
+  const row=await db.prepare("SELECT id FROM ai_external_services WHERE owner_user_id=? AND source='builtin' AND external_id='tavily'").bind(owner).first();
+  if(!row?.id)throw new Error("tavily_catalog_unavailable");
+  return row.id;
+}
 export async function handleServiceCredentialManagement(request, env, auth, cors) {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/v1/service-credentials/")) return null;
@@ -80,24 +93,23 @@ export async function handleServiceCredentialManagement(request, env, auth, cors
   }
   if (request.method === "GET" && url.pathname.endsWith("/tavily")) {
     try {
-      const row = await env.DB.prepare("SELECT id,key_last4,status,last_tested_at,last_test_status FROM ai_service_credentials WHERE service_id='tavily' AND owner_user_id=?")
-        .bind(userId).first();
-      return reply({ credential: row || null }, 200, cors);
+      const row=await findTavilyCredential(env.DB,userId);
+      return reply({credential:row?{id:row.id,key_last4:row.key_last4,status:row.status,last_tested_at:row.last_tested_at,last_test_status:row.last_test_status}:null},200,cors);
     } catch { return reply({ error: "Applique d'abord la migration D1 0003." }, 503, cors); }
   }
   if (request.method === "POST" && url.pathname.endsWith("/tavily/test")) {
     try {
-      const row = await env.DB.prepare("SELECT id,encrypted_api_key,encryption_version FROM ai_service_credentials WHERE service_id='tavily' AND owner_user_id=?")
-        .bind(userId).first();
+      const row=await findTavilyCredential(env.DB,userId);
       if (!row) return reply({ error: "Ajoute d'abord ta clé Tavily." }, 404, cors);
+      if(row.encryption_version!==1)return reply({error:"Version de chiffrement non prise en charge."},503,cors);
       const key = await decryptServiceCredential(row.encrypted_api_key, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 12000);
       let upstream;
       try {
         upstream = await fetch("https://api.tavily.com/search", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ api_key: key, query: "test connexion AI HUB", search_depth: "basic", max_results: 1 }),
+          method: "POST", redirect:"manual",headers: { "Content-Type": "application/json",Authorization:"Bearer "+key },
+          body: JSON.stringify({ query: "test connexion AI HUB", search_depth: "basic", max_results: 1 }),
           signal: controller.signal
         });
       } finally { clearTimeout(timer); }
@@ -115,16 +127,10 @@ export async function handleServiceCredentialManagement(request, env, auth, cors
     try {
       const encrypted = await encrypt(apiKey, env.AI_HUB_CREDENTIAL_ENCRYPTION_KEY);
       const id = crypto.randomUUID();
-      await env.DB.prepare("INSERT INTO ai_service_credentials (id,service_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,last_test_status,created_at,updated_at) VALUES (?,'tavily',?,?,1,?,'pending','untested',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(service_id,owner_user_id) DO UPDATE SET id=excluded.id,encrypted_api_key=excluded.encrypted_api_key,key_last4=excluded.key_last4,status='pending',last_test_status='untested',last_tested_at=NULL,updated_at=CURRENT_TIMESTAMP")
-        .bind(id, userId, encrypted, apiKey.slice(-4)).run();
-      let catalogMessage = "";
-      try {
-        await env.DB.prepare("INSERT OR IGNORE INTO ai_external_services (id,owner_user_id,source,external_id,name,category,description,website_url,documentation_url,auth_type,review_status) VALUES (?,?,'builtin','tavily','Tavily Search API','Recherche Internet','Recherche web via Tavily. Clé détenue par le propriétaire AI HUB.','https://tavily.com/','https://docs.tavily.com/','api_key','verified')")
-          .bind(userId + ":builtin:tavily", userId).run();
-      } catch {
-        catalogMessage = " La clé est enregistrée, mais son ajout au catalogue Tavily a échoué.";
-      }
-      return reply({ success: true, keyLast4: apiKey.slice(-4), status: "pending", message: "Clé chiffrée enregistrée. Lance le test avant utilisation, puis autorise Tavily pour ANGUS dans le catalogue." + catalogMessage }, 201, cors);
+      const catalogId=await ensureTavilyCatalog(env.DB,userId);
+      await env.DB.prepare("INSERT INTO ai_service_credentials (id,service_id,owner_user_id,encrypted_api_key,encryption_version,key_last4,status,last_test_status,created_at,updated_at) VALUES (?,?,?,?,1,?,'pending','untested',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP) ON CONFLICT(service_id,owner_user_id) DO UPDATE SET id=excluded.id,encrypted_api_key=excluded.encrypted_api_key,key_last4=excluded.key_last4,encryption_version=1,status='pending',last_test_status='untested',last_tested_at=NULL,updated_at=CURRENT_TIMESTAMP")
+        .bind(id,catalogId,userId,encrypted,apiKey.slice(-4)).run();
+      return reply({success:true,keyLast4:apiKey.slice(-4),status:"pending",message:"Clé chiffrée enregistrée. Lance le test avant utilisation."},201,cors);
     } catch (error) {
       return reply({ error: error.message === "Secret de chiffrement absent ou trop court." ? error.message : "Enregistrement chiffré impossible. Vérifie la migration D1 0003." }, 503, cors);
     }

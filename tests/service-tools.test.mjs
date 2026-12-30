@@ -59,8 +59,8 @@ test("Registered free mode requires explicit confirmation, owner key, and never 
   assert.equal((await handleOwnerTools(req(path,body),{},user,{})).status,403);
   assert.equal((await handleOwnerTools(req(path,{...body,free_confirmed:true}),{DB:db(null)},user,{})).status,403);
   const secret="test-key-storage-secret-32-characters",raw=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(secret)),key=await crypto.subtle.importKey("raw",raw,"AES-GCM",false,["encrypt"]),iv=crypto.getRandomValues(new Uint8Array(12)),encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode("test-only"));
-  const row={encrypted_api_key:Buffer.from(iv).toString("base64")+":"+Buffer.from(encrypted).toString("base64"),encryption_version:1};
-  const env={AI_HUB_CREDENTIAL_ENCRYPTION_KEY:secret,DB:{prepare(sql){assert.match(sql,/owner_user_id=\?/);assert.match(sql,/last_test_status='success'/);return {bind(owner){assert.equal(owner,"u");return {first:async()=>row}}}}}};
+  const row={encrypted_api_key:Buffer.from(iv).toString("base64")+":"+Buffer.from(encrypted).toString("base64"),encryption_version:1,status:"active",last_test_status:"success"};
+  const env={AI_HUB_CREDENTIAL_ENCRYPTION_KEY:secret,DB:{prepare(sql){assert.match(sql,/owner_user_id=\?/);assert.match(sql,/last_test_status/);return {bind(owner){assert.equal(owner,"u");return {first:async()=>row}}}}}};
   assert.equal((await handleOwnerTools(req(path,{...body,free_confirmed:true}),env,user,{})).status,429);
   assert.equal(calls,1);
 });

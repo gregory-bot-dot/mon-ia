@@ -21,6 +21,17 @@ panel.innerHTML=`
 </section>
 <section class="service-section" id="registryContentTools">
 <h3>Lecture de pages et documents</h3>
+<details class="tavily-setup">
+<summary>Configurer ma connexion Tavily</summary>
+<form class="tavily-setup-form manual-service-form">
+<p class="tavily-setup-status" role="status" aria-live="polite">Vérification de la connexion…</p>
+<label>Clé API Tavily<input type="password" name="apiKey" autocomplete="new-password" maxlength="4096" placeholder="Clé de ton compte gratuit"></label>
+<label><input name="free_confirmed" type="checkbox"> Mon compte Tavily est gratuit et les dépassements payants sont désactivés.</label>
+<button type="submit">Enregistrer la clé</button>
+<button type="button" class="tavily-setup-test">Tester la connexion</button>
+<a href="https://app.tavily.com/" target="_blank" rel="noopener noreferrer">Ouvrir mon compte Tavily</a>
+</form>
+</details>
 <form class="content-extract-form manual-service-form">
 <label>Page web publique<input type="url" name="url" required placeholder="https://…"></label>
 <p class="service-form-hint">Tavily Extract · accès gratuit sans clé, limité. Ne colle pas de lien privé.</p>
@@ -79,10 +90,32 @@ for(const [key,item] of Object.entries(registryPages)){
 }
 panel.append(panel.querySelector("#registryServices"),panel.querySelector("#registryAddService"),panel.querySelector("#registryContentTools"),panel.querySelector("#tiktokVideoTest"));
 showRegistryPage("providers");
-const status=panel.querySelector(".external-services-status"),list=panel.querySelector(".external-services-list"),form=panel.querySelector(".manual-service-form"),keyLabel=form.querySelector(".service-key-label"),authSelect=form.elements.auth_type,searchInput=panel.querySelector(".external-services-search");let services=[];
+const status=panel.querySelector(".external-services-status"),list=panel.querySelector(".external-services-list"),form=panel.querySelector("#registryAddService .manual-service-form"),keyLabel=form.querySelector(".service-key-label"),authSelect=form.elements.auth_type,searchInput=panel.querySelector(".external-services-search");let services=[];
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const safeUrl=v=>{try{const u=new URL(String(v||""));return u.protocol==="https:"?u.href:"";}catch{return "";}};
 async function request(path,options={}){if(typeof getAuthHeaders!=="function")throw new Error("Authentification AI HUB indisponible.");const auth=await getAuthHeaders(),response=await fetch(API_BASE+path,{...options,headers:{...auth,...(options.headers||{})}});const raw=await response.text();let data;try{data=raw?JSON.parse(raw):{};}catch{throw new Error("Réponse invalide du Worker (HTTP "+response.status+").");}if(!response.ok)throw new Error(data.error||("Erreur HTTP "+response.status+"."));return data;}
+const tavilySetup=panel.querySelector(".tavily-setup"),tavilyForm=tavilySetup.querySelector("form"),tavilyStatus=tavilyForm.querySelector(".tavily-setup-status"),tavilySave=tavilyForm.querySelector('button[type="submit"]'),tavilyTest=tavilyForm.querySelector(".tavily-setup-test");
+async function refreshTavilySetup(){
+  try{const data=await request("/api/v1/service-credentials/tavily"),c=data.credential;
+    tavilyStatus.textContent=!c?"Aucune clé enregistrée dans AI HUB.":c.status==="active"&&c.last_test_status==="success"?"Connexion active et testée · •••• "+c.key_last4:"Clé enregistrée · test nécessaire.";
+  }catch(error){tavilyStatus.textContent=error.message;}
+}
+tavilySetup.addEventListener("toggle",()=>{if(tavilySetup.open)refreshTavilySetup();});
+async function withTavilySetup(action){
+  if(!tavilyForm.elements.free_confirmed.checked){tavilyStatus.textContent="Confirme le compte gratuit sans dépassements payants.";return;}
+  tavilySave.disabled=tavilyTest.disabled=true;
+  try{await action();}catch(error){tavilyStatus.textContent=error.message;}finally{tavilySave.disabled=tavilyTest.disabled=false;}
+}
+tavilyForm.addEventListener("submit",event=>{event.preventDefault();withTavilySetup(async()=>{
+  const apiKey=tavilyForm.elements.apiKey.value.trim();if(!apiKey)throw new Error("Saisis ta clé Tavily.");
+  const data=await request("/api/v1/service-credentials/tavily",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({apiKey})});
+  tavilyForm.elements.apiKey.value="";tavilyStatus.textContent=data.message;await loadServices();
+});});
+tavilyTest.addEventListener("click",()=>withTavilySetup(async()=>{
+  tavilyStatus.textContent="Test en cours…";
+  const data=await request("/api/v1/service-credentials/tavily/test",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  tavilyStatus.textContent=data.message;await loadServices();
+}));
 const extractForm=panel.querySelector(".content-extract-form"),documentForm=panel.querySelector(".content-document-form");
 function connectContentTool(form,run){
   const button=form.querySelector('button[type="submit"]'),status=form.querySelector(".content-tool-status"),result=form.querySelector(".content-tool-result"),copy=form.querySelector(".content-tool-copy");

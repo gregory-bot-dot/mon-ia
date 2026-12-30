@@ -23,7 +23,7 @@ const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
 function fixture(t) {
   const sqlite=new DatabaseSync(":memory:");t.after(()=>sqlite.close());
   sqlite.exec("PRAGMA foreign_keys=ON;"+legacyDDL);
-  return {sqlite,db:{prepare(sql){return {bind(...args){return {
+  return {sqlite,db:{prepare(sql){return {run:async()=>sqlite.prepare(sql).run(),bind(...args){return {
     first:async()=>sqlite.prepare(sql).get(...args),
     all:async()=>({results:sqlite.prepare(sql).all(...args)}),
     run:async()=>sqlite.prepare(sql).run(...args),
@@ -215,4 +215,18 @@ test("AI HUB auto chat selects four free connections and respects stored cooldow
   const denied=await run();
   assert.equal(denied.status,502);assert.ok((await denied.json()).retryAfterMs>0);
   assert.deepEqual(attempts,["groq20"]); // a distinct, not-yet-cooled model remains eligible
+});
+test("New Tavily credential registers against actual owner catalog FK and tests with bearer",async t=>{
+  const {handleServiceCredentialManagement,findTavilyCredential}=await import("../service-credentials.js");
+  const {sqlite,db}=fixture(t);sqlite.exec(read("docs/sql/repair-legacy-service-credentials.sql"));
+  const owner="new-user",env={DB:db,AI_HUB_CREDENTIAL_ENCRYPTION_KEY:"test-only-secret-at-least-32-characters"};
+  const request=(suffix="",method="GET",body)=>handleServiceCredentialManagement(new Request("https://hub.example/api/v1/service-credentials/tavily"+suffix,{method,...(body===undefined?{}:{body:JSON.stringify(body)})}),env,{user:{localId:owner}},{});
+  assert.equal((await request("","POST",{apiKey:"fake-free-key"})).status,201);
+  const c=await findTavilyCredential(db,owner);assert.equal(c.service_id,owner+":builtin:tavily");assert.equal(c.status,"pending");assert.notEqual(c.encrypted_api_key,"fake-free-key");
+  assert.equal(await findTavilyCredential(db,"other"),undefined);
+  assert.equal((await (await request()).json()).credential.encrypted_api_key,undefined);
+  t.mock.method(globalThis,"fetch",async(url,options)=>{assert.equal(url,"https://api.tavily.com/search");assert.equal(options.headers.Authorization,"Bearer fake-free-key");assert.equal(JSON.parse(options.body).api_key,undefined);return Response.json({results:[]});});
+  assert.equal((await request("/test","POST",{})).status,200);
+  assert.equal((await findTavilyCredential(db,owner)).last_test_status,"success");
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM ai_application_service_grants").get().n,0);
 });
