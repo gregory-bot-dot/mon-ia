@@ -704,6 +704,69 @@ export default {
     // ========================================
     // TRANSCRIPTION AUDIO TIKTOK — GROQ WHISPER
     // ========================================
+
+    // Transcription d'une vidéo ou piste audio fournie volontairement par l'utilisateur.
+    // Aucun téléchargement depuis un site tiers ; pas de stockage du fichier.
+    if (url.pathname === "/recipes/transcribe-file") {
+      if (request.method !== "POST") return json({ error: "Méthode non autorisée." }, 405, cors);
+      if (!env.GROQ_API_KEY) return json({ error: "Groq n’est pas configuré dans AI HUB." }, 503, cors);
+      const formats = { mp4:"video/mp4", m4a:"audio/mp4", mp3:"audio/mpeg", mpeg:"audio/mpeg", mpga:"audio/mpeg", flac:"audio/flac", ogg:"audio/ogg", wav:"audio/wav", webm:"audio/webm" };
+      const format = (url.searchParams.get("format") || "").toLowerCase();
+      if (!Object.hasOwn(formats, format)) return json({ error: "Format non pris en charge. Choisis un MP4, M4A, MP3, WAV, FLAC, OGG ou WebM." }, 415, cors);
+      const max = 25000000;
+      const declaredSize = Number(request.headers.get("content-length") || 0);
+      if (declaredSize > max) return json({ error: "Le fichier dépasse la limite de 25 Mo." }, 413, cors);
+      if (!request.body) return json({ error: "Aucun fichier fourni." }, 400, cors);
+      try {
+        const reader = request.body.getReader();
+        const chunks = [];
+        let size = 0;
+        try {
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            size += value.byteLength;
+            if (size > max) {
+              await reader.cancel();
+              return json({ error: "Le fichier dépasse la limite de 25 Mo." }, 413, cors);
+            }
+            chunks.push(value);
+          }
+        } finally { reader.releaseLock(); }
+        if (!size) return json({ error: "Le fichier est vide." }, 400, cors);
+        const form = new FormData();
+        form.append("file", new Blob(chunks, { type: formats[format] }), "recette." + format);
+        form.append("model", "whisper-large-v3-turbo");
+        form.append("response_format", "verbose_json");
+        form.append("timestamp_granularities[]", "segment");
+        const response = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { Authorization: "Bearer " + env.GROQ_API_KEY },
+          body: form,
+          redirect: "manual",
+          signal: AbortSignal.timeout(45000)
+        });
+        if (!response.ok) {
+          const error = response.status === 429 ? "Quota Groq atteint. Réessaie plus tard." : "Groq n’a pas pu transcrire ce fichier (HTTP " + response.status + ").";
+          return json({ error }, response.status === 429 ? 429 : 502, cors);
+        }
+        const transcript = await response.json();
+        const text = String(transcript.text || "").trim();
+        if (!text) return json({ error: "Aucune parole identifiable dans ce fichier." }, 422, cors);
+        return json({
+          text,
+          segments: Array.isArray(transcript.segments) ? transcript.segments.map(segment => ({
+            start: Number(segment.start) || 0, end: Number(segment.end) || 0, text: String(segment.text || "").trim()
+          })).filter(segment => segment.text) : [],
+          language: transcript.language || "",
+          source: "groq-local-file",
+          model: "whisper-large-v3-turbo"
+        }, 200, cors);
+      } catch {
+        return json({ error: "Transcription du fichier indisponible. Réessaie plus tard." }, 502, cors);
+      }
+    }
+
     if (url.pathname === "/tiktok/transcribe") {
       if (request.method !== "POST") {
         return json({ error: "Méthode non autorisée." }, 405, cors);
@@ -822,7 +885,7 @@ export default {
         }
 
         if (!audioResponse.ok) {
-          return json({ meta, error: "Téléchargement de l’audio TikTok impossible (HTTP " + audioResponse.status + ")." }, 502, cors);
+          return json({ meta, error: audioResponse.status === 403 ? "TikTok refuse l’accès au média (HTTP 403). Un fichier audio ou vidéo autorisé peut être transcrit à la place." : "Téléchargement de l’audio TikTok impossible (HTTP " + audioResponse.status + ")." }, 502, cors);
         }
 
         const declaredSize = Number(audioResponse.headers.get("content-length") || 0);
