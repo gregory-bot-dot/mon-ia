@@ -773,51 +773,35 @@ export default {
           if (tikwmQuotaExhausted || !tikwmRateLimited || attempt === 2) break;
         }
 
-        if (!tikwmResponse || !tikwmResponse.ok && !tikwmRateLimited && !tikwmQuotaExhausted) {
-          return json({ error: "TikWM est momentanément indisponible." }, 502, cors);
+        let video = tikwmResult?.data || {};
+        let mediaSource = "tikwm";
+        let audioUrl = video.play || video.hdplay || "";
+        if (tikwmQuotaExhausted || tikwmRateLimited || !tikwmResponse?.ok || tikwmResult?.code !== 0 || !audioUrl) {
+          try {
+            let target = new URL(videoUrl);
+            let page;
+            for (let hop=0; hop<4; hop++) {
+              if (target.protocol !== "https:" || target.username || target.password || (target.port && target.port !== "443") || !["tiktok.com","www.tiktok.com","vm.tiktok.com","vt.tiktok.com","m.tiktok.com"].includes(target.hostname)) throw new Error("Redirection non autorisée");
+              page = await fetch(target.href,{redirect:"manual",headers:{"Accept":"text/html","User-Agent":"Mozilla/5.0"},signal:AbortSignal.timeout(3000)});
+              if (page.status<300 || page.status>=400) break;
+              target = new URL(page.headers.get("location") || "",target);
+            }
+            if (!page.ok) throw new Error("Page publique HTTP "+page.status);
+            const html = await page.text();
+            const script = html.match(/<script[^>]+id=["']__UNIVERSAL_DATA_FOR_REHYDRATION__["'][^>]*>([\s\S]*?)<\/script>/i);
+            const item = script && JSON.parse(script[1])?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct;
+            const candidate = item?.video?.playAddr;
+            if (typeof candidate !== "string" || !candidate) throw new Error("Média original non exposé");
+            const u = new URL(candidate);
+            if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443") || !/(?:^|\.)(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokv\.com)$/.test(u.hostname)) throw new Error("Hôte média non autorisé");
+            audioUrl = u.href;
+            video = {title:item.desc || "",cover:item.video.cover || "",play:audioUrl};
+            mediaSource = "tiktok-public-page";
+          } catch (error) {
+            return json({error:(tikwmQuotaExhausted?"Quota TikWM épuisé. ":"TikWM indisponible. ")+"Média public : "+String(error.message||error)},502,cors);
+          }
         }
-
-        if (tikwmQuotaExhausted) {
-          return json({
-            error: "Le quota journalier gratuit de TikWM est épuisé. Aucun nouvel essai ne sera effectué."
-          }, 429, cors);
-        }
-
-        if (tikwmRateLimited) {
-          return json({
-            error: "TikWM limite temporairement les demandes après plusieurs tentatives espacées. Réessaie plus tard."
-          }, 429, cors);
-        }
-
-        const video = tikwmResult.data || {};
-        const captionTextKeys = ["title", "content_desc", "desc", "description", "caption", "text"];
-        const captionFieldLengths = Object.fromEntries(captionTextKeys.map(key => [
-          key,
-          typeof video[key] === "string" ? video[key].trim().length : 0
-        ]));
-        const captionFieldNames = captionTextKeys
-          .filter(key => captionFieldLengths[key] > 0);
-        const captionParts = captionFieldNames.map(key => video[key]);
-        const caption = [...new Set(captionParts.map(value => value.trim()))].join("\n");
-        meta = {
-          title: String(video.title || "").trim(),
-          caption,
-          tikwm_fields: Object.keys(video),
-          caption_fields: captionFieldNames,
-          caption_field_lengths: captionFieldLengths,
-          author: video.author && video.author.unique_id ? video.author.unique_id : "",
-          cover_url: video.cover || "",
-          video_url: video.hdplay || video.play || "",
-          audio_url: video.music || "",
-          source: "tikwm"
-        };
-        const audioUrl = video.music;
-        if (tikwmResult.code !== 0 || !audioUrl) {
-          return json({
-            meta,
-            error: tikwmResult.msg || "Aucune piste audio disponible pour cette vidéo."
-          }, 502, cors);
-        }
+        meta = {title:String(video.title||""),caption:String(video.title||""),cover_url:video.cover||"",video_url:audioUrl,audio_url:"",source:mediaSource};
         let audioParsed;
         try {
           audioParsed = new URL(audioUrl);
@@ -830,7 +814,7 @@ export default {
         }
 
         const audioResponse = await fetch(audioParsed.toString(), {
-          headers: { "User-Agent": "Mozilla/5.0" }
+          headers: { "User-Agent": "Mozilla/5.0" }, redirect: "error", signal: AbortSignal.timeout(12000)
         });
 
         if (!audioResponse.ok) {
@@ -851,7 +835,7 @@ export default {
         }
 
         const path = audioParsed.pathname.toLowerCase();
-        const extension = (path.match(/\.(mp3|m4a|mp4|mpeg|mpga|ogg|wav|webm|flac)$/) || [])[1] || "mp3";
+        const extension = (path.match(/\.(mp3|m4a|mp4|mpeg|mpga|ogg|wav|webm|flac)$/) || [])[1] || "mp4";
         const mimeTypes = {
           mp3: "audio/mpeg",
           m4a: "audio/mp4",
