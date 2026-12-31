@@ -793,7 +793,7 @@ export default {
             const candidate = item?.video?.playAddr;
             if (typeof candidate !== "string" || !candidate) throw new Error("Média original non exposé");
             const u = new URL(candidate);
-            if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443") || !/(?:^|\.)(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokv\.com)$/.test(u.hostname)) throw new Error("Hôte média non autorisé : " + u.hostname + (u.protocol !== "https:" ? " (protocole non HTTPS)" : (u.username || u.password || (u.port && u.port !== "443")) ? " (adresse non conforme)" : ""));
+            if (u.protocol !== "https:" || u.username || u.password || (u.port && u.port !== "443") || (u.hostname !== "v16-webapp-prime.tiktok.com" && !/(?:^|\.)(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokv\.com)$/.test(u.hostname))) throw new Error("Hôte média non autorisé : " + u.hostname + (u.protocol !== "https:" ? " (protocole non HTTPS)" : (u.username || u.password || (u.port && u.port !== "443")) ? " (adresse non conforme)" : ""));
             audioUrl = u.href;
             video = {title:item.desc || "",cover:item.video.cover || "",play:audioUrl};
             mediaSource = "tiktok-public-page";
