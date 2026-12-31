@@ -563,6 +563,11 @@ export default {
       if (response) return response;
     }
 
+    if (url.pathname.startsWith("/api/v1/video/")) {
+      const { handleVideoGeneration } = await import("./video-generation.js");
+      return handleVideoGeneration(request, auth, cors);
+    }
+
     // Gestionnaire des clés API de services non-IA (ex. Tavily).
     if (!isFamilyHubRoute && url.pathname.startsWith("/api/v1/service-credentials")) {
       const { handleServiceCredentialManagement } = await import("./service-credentials.js");
@@ -2369,4 +2374,5 @@ body.systemPrompt =
     });
   }
 };
+
 

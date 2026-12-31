@@ -30,3 +30,6 @@ workers-ai-provider.js
 service-tools.js
 
 public-api-adapters.js
+
+
+video-generation.js
