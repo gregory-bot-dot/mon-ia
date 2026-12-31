@@ -814,11 +814,15 @@ export default {
         }
 
         const audioResponse = await fetch(audioParsed.toString(), {
-          headers: { "User-Agent": "Mozilla/5.0" }, redirect: "error", signal: AbortSignal.timeout(12000)
+          headers: { "User-Agent": "Mozilla/5.0" }, redirect: "manual", signal: AbortSignal.timeout(12000)
         });
 
+        if (audioResponse.status >= 300 && audioResponse.status < 400) {
+          return json({ meta, error: "Redirection du média TikTok refusée (HTTP " + audioResponse.status + ")." }, 502, cors);
+        }
+
         if (!audioResponse.ok) {
-          return json({ meta, error: "Téléchargement de l’audio TikTok impossible." }, 502, cors);
+          return json({ meta, error: "Téléchargement de l’audio TikTok impossible (HTTP " + audioResponse.status + ")." }, 502, cors);
         }
 
         const declaredSize = Number(audioResponse.headers.get("content-length") || 0);
@@ -1072,7 +1076,7 @@ export default {
                   try {
                     const u = new URL(subtitleUrl);
                     if (u.protocol === "https:" && !u.username && !u.password && (!u.port || u.port === "443") && /(?:^|\.)(?:tiktokcdn\.com|tiktokcdn-us\.com|tiktokv\.com|byteoversea\.com)$/.test(u.hostname)) {
-                      const response = await fetch(u.href,{redirect:"error",signal:AbortSignal.timeout(2500)});
+                      const response = await fetch(u.href,{redirect:"manual",signal:AbortSignal.timeout(2500)});
                       if (response.ok) {
                         const raw = (await response.text()).slice(0,60000);
                         subtitles = raw.split(/\r?\n/).filter(line => line.trim() && !/^(WEBVTT|NOTE|STYLE|REGION|\d+$)/.test(line.trim()) && !line.includes("-->")).join("\n").slice(0,12000);
