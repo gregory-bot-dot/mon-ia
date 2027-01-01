@@ -124,3 +124,29 @@ test("Wan Preview uses its own job and downloads only files from its fixed host"
  assert.equal((await handleVideoGeneration(req("start",{model:"wan-preview",prompt:"test",duration:7,image}),auth,{},fetcher)).status,400);
  assert.equal(count,2);
 });
+
+test("LTX Distilled remains a distinct opt-in text model with explicit mode and silent MP4",async()=>{
+ const host="https://lightricks-ltx-video-distilled.hf.space";let calls=0;
+ const r=await handleVideoGeneration(req("start",{model:"ltx-distilled",prompt:"La mer",duration:4}),auth,{},async(url,options)=>{
+  calls++;assert.equal(url,host+"/gradio_api/call/text_to_video");const {data}=JSON.parse(options.body);assert.equal(data.length,13);assert.match(data[0],/no soundtrack/);assert.equal(data[2],null);assert.equal(data[3],null);assert.equal(data[4],896);assert.equal(data[5],512);assert.equal(data[6],"text-to-video");assert.equal(data[7],4);assert.equal(data[12],false);return json({event_id:job});
+ });
+ assert.equal(r.status,202);assert.equal(calls,1);
+});
+test("Wan Fast bounds durations and image dimensions before submitting",async()=>{
+ const host="https://multimodalart-wan2-1-fast.hf.space";const calls=[];
+ const router=async(url,options)=>{
+  calls.push(url);assert.ok(url.startsWith(host));
+  if(url.endsWith("/upload"))return json([imagePath]);
+  const {data}=JSON.parse(options.body);assert.equal(data.length,10);assert.equal(data[2],896);assert.equal(data[3],512);assert.equal(data[5],3);assert.equal(data[7],4);return json({event_id:job});
+ };
+ const body={model:"wan-fast",prompt:"La mer",image,imageWidth:512,imageHeight:896,duration:3};
+ assert.equal((await handleVideoGeneration(req("start",{...body,duration:4}),auth,{},router)).status,400);
+ assert.equal((await handleVideoGeneration(req("start",{...body,imageWidth:0}),auth,{},router)).status,400);
+ assert.equal(calls.length,0);
+ assert.equal((await handleVideoGeneration(req("start",body),auth,{},router)).status,202);assert.equal(calls.length,2);
+});
+test("new experimental model refuses a known quota below its stated reservation without GPU submission",async()=>{
+ const m=mock({quota:{...q,current:50}});
+ const r=await handleVideoGeneration(req("start",{model:"ltx-distilled",token,freeConfirmed:true,prompt:"Océan",duration:2}),auth,{},m.fetcher);
+ assert.equal(r.status,429);assert.equal(m.calls.length,2);
+});

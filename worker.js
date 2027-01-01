@@ -512,7 +512,7 @@ export default {
 
     // Public, non-sensitive capability check for Video Studio. No GPU request.
     if (url.pathname === "/api/v1/video/capabilities" && request.method === "GET") {
-      return json({ protocol: 2, mediaDownload: true, diagnostics: true, models: ["ltx", "wan", "wan-preview"], quota: "huggingface-zerogpu", paid: false }, 200, cors);
+      return json({ protocol: 2, mediaDownload: true, diagnostics: true, models: ["ltx", "wan", "wan-preview", "ltx-distilled", "wan-fast"], studioMedia: true, quota: "huggingface-zerogpu", paid: false }, 200, cors);
     }
 
     // Les missions des applications sont authentifiées par ANGUS, pas par le Firebase AI HUB.
@@ -566,6 +566,11 @@ export default {
       const { handleApplicationServiceAccess } = await import("./application-service-access.js");
       const response = await handleApplicationServiceAccess(request, env, cors);
       if (response) return response;
+    }
+
+    if (url.pathname.startsWith("/api/v1/studio/")) {
+      const { handleStudioMedia } = await import("./studio-media.js");
+      return handleStudioMedia(request, env, auth, cors);
     }
 
     if (url.pathname.startsWith("/api/v1/video/")) {

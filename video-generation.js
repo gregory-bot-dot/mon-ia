@@ -2,7 +2,9 @@
 const MODELS = Object.freeze({
   ltx: {host:"https://lightricks-ltx-2-5.hf.space",submit:"/gradio_api/call/v2/run",result:"/gradio_api/call/run/",endpoint:"/run"},
   wan: {host:"https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"},
-  "wan-preview": {host:"https://r3gm-wan2-2-fp8da-aoti-preview.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"}
+  "wan-preview": {host:"https://r3gm-wan2-2-fp8da-aoti-preview.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"},
+  "ltx-distilled": {host:"https://lightricks-ltx-video-distilled.hf.space",submit:"/gradio_api/call/text_to_video",result:"/gradio_api/call/text_to_video/",endpoint:"/text_to_video"},
+  "wan-fast": {host:"https://multimodalart-wan2-1-fast.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"}
 });
 const MAX_IMAGE_BYTES=600000;
 function imageBytes(value){
@@ -66,14 +68,24 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
       if(token && body.freeConfirmed!==true) return reply({error:"Confirme le compte personnel gratuit."},400);
       const q=await quota();
       if(q.remaining===0) return reply({error:"Quota GPU épuisé.",quota:q},429);
-      const duration=Number(body.duration);
-      if(![1,2,3,4,5].includes(duration)) return reply({error:"Durée autorisée : 1 à 5 secondes."},400);
+      const duration=Number(body.duration),maxDuration=modelId==="wan-fast"?3:5;
+      if(!Number.isInteger(duration)||duration<1||duration>maxDuration) return reply({error:"Durée autorisée : 1 à "+maxDuration+" secondes."},400);
+      const reserve=modelId==="ltx-distilled"?60:modelId==="wan-fast"?(duration>2?75:60):0;
+      if(reserve&&q.remaining!==null&&q.remaining<reserve)return reply({error:"Quota GPU insuffisant pour la réservation estimée de ce moteur ("+reserve+" s). Aucun calcul lancé.",quota:q},429);
       const landscape=body.format==="landscape";
       const fullPrompt=prompt+" . Original visuals only, no music, no soundtrack, silent.";
       let payload;
-      if(modelId==="wan"||modelId==="wan-preview"){
+      if(modelId==="wan"||modelId==="wan-preview"||modelId==="wan-fast"){
         const bytes=imageBytes(body.image);
         if(!bytes)return reply({error:"Une image JPEG valide de 600 Ko maximum est requise."},400);
+        let dims;
+        if(modelId==="wan-fast"){
+          const w=Number(body.imageWidth),h=Number(body.imageHeight);
+          if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>960||h>960)return reply({error:"Dimensions de l’image invalides."},400);
+          // Keep the source aspect ratio, bounded to 896px and multiples of 32.
+          const scale=Math.min(896/Math.max(w,h),Math.sqrt(512*896/(w*h)));
+          dims=[h,w].map(n=>Math.max(128,Math.min(896,Math.round(n*scale/32)*32)));
+        }
         const upload=new FormData();
         upload.append("files",new Blob([bytes],{type:"image/jpeg"}),"image.jpg");
         const uploaded=await safeFetch(model.host+"/gradio_api/upload",{method:"POST",headers:hfHeaders,body:upload});
@@ -83,7 +95,10 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
           return reply({error:"Chemin de l’image non reconnu. Génération non lancée."},502);
         const file={path:files[0],meta:{_type:"gradio.FileData"}};
         if(modelId==="wan") payload={data:[file,fullPrompt,6,"blurry, distorted, text, logo",duration,1,1,42,false]};
+        else if(modelId==="wan-fast") payload={data:[file,fullPrompt,dims[0],dims[1],"blurry, distorted, text, logo",duration,1,4,42,false]};
         else payload={data:[file,null,fullPrompt,4,"blurry, distorted, text, logo",duration,1,1,42,false,6,"UniPCMultistep",3,16,true,true,true]};
+      } else if(modelId==="ltx-distilled"){
+        payload={data:[fullPrompt,"blurry, distorted, text, logo",null,null,landscape?512:896,landscape?896:512,"text-to-video",duration,9,42,false,1,false]};
       } else {
         payload={prompt:fullPrompt,image_path:null,height:landscape?512:896,width:landscape?896:512,duration_s:duration,seed:42,decoder:"conv",auto_len:false,randomize_seed:false,do_enhance:false};
       }
