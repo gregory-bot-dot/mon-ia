@@ -4,6 +4,7 @@ const MODELS = Object.freeze({
   wan: {host:"https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"},
   "wan-preview": {host:"https://r3gm-wan2-2-fp8da-aoti-preview.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"},
   "ltx-distilled": {host:"https://lightricks-ltx-video-distilled.hf.space",submit:"/gradio_api/call/text_to_video",result:"/gradio_api/call/text_to_video/",endpoint:"/text_to_video"},
+  "ltx-optimized": {host:"https://deeprat-ltx-video-zerogpu-optimized.hf.space",submit:"/gradio_api/call/text_to_video",result:"/gradio_api/call/text_to_video/",endpoint:"/text_to_video"},
   "wan-fast": {host:"https://multimodalart-wan2-1-fast.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"}
 });
 const MAX_IMAGE_BYTES=600000;
@@ -70,7 +71,10 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
       if(q.remaining===0) return reply({error:"Quota GPU épuisé.",quota:q},429);
       const duration=Number(body.duration),maxDuration=modelId==="wan-fast"?3:5;
       if(!Number.isInteger(duration)||duration<1||duration>maxDuration) return reply({error:"Durée autorisée : 1 à "+maxDuration+" secondes."},400);
-      const reserve=modelId==="ltx-distilled"?60:modelId==="wan-fast"?(duration>2?75:60):0;
+      // DeepRat's public duration function estimates 30–120 GPU seconds at 30 fps.
+      // Use a modest 384×672 single-pass resolution and round reservation up.
+      const optimizedReserve=Math.max(30,Math.min(120,Math.ceil((duration*30*.4*(1+384*672/1e6*.3)+10)*1.15)));
+      const reserve=modelId==="ltx-optimized"?optimizedReserve:modelId==="ltx-distilled"?60:modelId==="wan-fast"?(duration>2?75:60):0;
       if(reserve&&q.remaining!==null&&q.remaining<reserve)return reply({error:"Quota GPU insuffisant pour la réservation estimée de ce moteur ("+reserve+" s). Aucun calcul lancé.",quota:q},429);
       const landscape=body.format==="landscape";
       const fullPrompt=prompt+" . Original visuals only, no music, no soundtrack, silent.";
@@ -97,6 +101,8 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
         if(modelId==="wan") payload={data:[file,fullPrompt,6,"blurry, distorted, text, logo",duration,1,1,42,false]};
         else if(modelId==="wan-fast") payload={data:[file,fullPrompt,dims[0],dims[1],"blurry, distorted, text, logo",duration,1,4,42,false]};
         else payload={data:[file,null,fullPrompt,4,"blurry, distorted, text, logo",duration,1,1,42,false,6,"UniPCMultistep",3,16,true,true,true]};
+      } else if(modelId==="ltx-optimized"){
+        payload={data:[fullPrompt,"blurry, distorted, text, logo",null,null,landscape?384:672,landscape?672:384,"text-to-video",duration,9,42,false,1,false,false]};
       } else if(modelId==="ltx-distilled"){
         payload={data:[fullPrompt,"blurry, distorted, text, logo",null,null,landscape?512:896,landscape?896:512,"text-to-video",duration,9,42,false,1,false]};
       } else {

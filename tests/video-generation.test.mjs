@@ -150,3 +150,16 @@ test("new experimental model refuses a known quota below its stated reservation 
  const r=await handleVideoGeneration(req("start",{model:"ltx-distilled",token,freeConfirmed:true,prompt:"Océan",duration:2}),auth,{},m.fetcher);
  assert.equal(r.status,429);assert.equal(m.calls.length,2);
 });
+test("LTX optimisé : endpoint public séparé, résolution modeste et génération sans audio",async()=>{
+ const host="https://deeprat-ltx-video-zerogpu-optimized.hf.space";let calls=0;
+ const r=await handleVideoGeneration(req("start",{model:"ltx-optimized",prompt:"Une forêt",duration:5}),auth,{},async(url,options)=>{
+  calls++;assert.equal(url,host+"/gradio_api/call/text_to_video");const {data}=JSON.parse(options.body);assert.equal(data.length,14);
+  assert.match(data[0],/no soundtrack/);assert.deepEqual(data.slice(2,8),[null,null,672,384,"text-to-video",5]);assert.deepEqual(data.slice(10),[false,1,false,false]);return json({event_id:job});
+ });
+ assert.equal(r.status,202);assert.equal(calls,1);
+});
+test("LTX optimisé ne démarre pas si la réservation dépasse le quota confirmé",async()=>{
+ const m=mock({quota:{...q,current:40}});
+ const r=await handleVideoGeneration(req("start",{model:"ltx-optimized",token,freeConfirmed:true,prompt:"Océan",duration:5}),auth,{},m.fetcher);
+ assert.equal(r.status,429);assert.equal(m.calls.length,2);
+});
