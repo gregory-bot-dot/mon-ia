@@ -79,6 +79,29 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
       if(!eventPattern.test(result.event_id||"")) return reply({error:"Identifiant de génération absent. Ne relance pas immédiatement."},502);
       return reply({event_id:result.event_id,model:modelId,quota:q},202);
     }
+    if(path==="/api/v1/video/download") {
+      // Only a provider-returned MP4 URL on the selected, fixed Space may be
+      // retrieved. Forward the same caller-supplied HF authorization, never
+      // service credentials; do not follow redirects or try another file path.
+      let url;
+      try{url=new URL(body.url);}catch{return reply({error:"Lien vidéo invalide."},400);}
+      if(url.origin!==model.host||url.username||url.password||url.search||url.hash||!/^\/gradio_api\/file=\/tmp\/gradio\/[a-f0-9]{64}\/[a-zA-Z0-9_.-]+\.mp4$/.test(url.pathname))
+        return reply({error:"Lien vidéo non autorisé."},400);
+      const r=await safeFetch(url.href,{headers:hfHeaders});
+      if(!r.ok||!r.body){
+        await r.body?.cancel().catch(()=>{});
+        const detail=r.status===403?"Le générateur refuse l’accès au fichier (HTTP 403). Il peut avoir retiré le fichier ou son autorisation.":r.status===404||r.status===410?"Le fichier n’est plus disponible chez le générateur.":"Téléchargement indisponible chez le générateur (HTTP "+r.status+").";
+        return reply({error:detail+" Aucun nouveau calcul lancé.",provider_status:r.status},r.status===403?403:r.status===404||r.status===410?410:502);
+      }
+      const type=(r.headers.get("content-type")||"").split(";")[0].trim().toLowerCase();
+      const size=Number(r.headers.get("content-length")),max=25*1024*1024;
+      if(!["video/mp4","application/octet-stream"].includes(type)||size>max){
+        await r.body.cancel().catch(()=>{});return reply({error:"Fichier MP4 incompatible ou trop volumineux."},502);
+      }
+      // Stream without buffering a full clip on the free worker.
+      let received=0;const limiter=new TransformStream({transform(chunk,controller){received+=chunk.byteLength;if(received>max)throw Error("Fichier trop volumineux.");controller.enqueue(chunk);}});
+      return new Response(r.body.pipeThrough(limiter),{headers:{...cors,"Content-Type":"video/mp4","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
+    }
     if(path==="/api/v1/video/result") {
       if(!eventPattern.test(body.event_id||"")) return reply({error:"Identifiant invalide."},400);
       const r=await safeFetch(model.host+model.result+body.event_id,{headers:hfHeaders});

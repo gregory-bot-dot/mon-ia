@@ -58,3 +58,26 @@ test("Wan result uses correct Space and no second job",async()=>{
  });
  assert.equal(r.status,200);assert.match(await r.text(),/complete/);
 });
+
+const clipUrl=wanHost+"/gradio_api/file=/tmp/gradio/"+"b".repeat(64)+"/tmp.mp4";
+test("Download forwards the caller’s HF token only to the selected Space and never starts GPU",async()=>{
+ const calls=[];const bytes=Uint8Array.of(0,0,0,24,102,116,121,112);
+ const r=await handleVideoGeneration(req("download",{model:"wan",url:clipUrl,token}),auth,{},async(url,options)=>{
+  calls.push(url);assert.equal(url,clipUrl);assert.equal(options.redirect,"manual");assert.equal(options.headers["X-HF-Authorization"],"Bearer "+token);
+  return new Response(bytes,{headers:{"Content-Type":"video/mp4"}});
+ });
+ assert.equal(r.status,200);assert.deepEqual(new Uint8Array(await r.arrayBuffer()),bytes);assert.equal(calls.length,1);
+});
+test("Download rejects arbitrary hosts, wrong model, query, traversal and unauthorized sessions",async()=>{
+ let count=0;const fetcher=async()=>{count++;throw Error("Unexpected");};
+ for(const url of ["https://example.com/a.mp4",clipUrl+"?x=1",clipUrl.replace("tmp.mp4","%2e%2e%2fother.mp4"),clipUrl.replace("https://","https://user@")]){
+  assert.equal((await handleVideoGeneration(req("download",{model:"wan",url}),auth,{},fetcher)).status,400);
+ }
+ assert.equal((await handleVideoGeneration(req("download",{model:"ltx",url:clipUrl}),auth,{},fetcher)).status,400);
+ assert.equal((await handleVideoGeneration(req("download",{model:"wan",url:clipUrl}),{}, {},fetcher)).status,403);
+ assert.equal(count,0);
+});
+test("403 from provider is reported without retry or new GPU job",async()=>{
+ let count=0;const r=await handleVideoGeneration(req("download",{model:"wan",url:clipUrl}),auth,{},async()=>{count++;return json({detail:"File not allowed"},403);});
+ assert.equal(r.status,403);assert.equal((await r.json()).provider_status,403);assert.equal(count,1);
+});
