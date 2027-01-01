@@ -4,6 +4,7 @@ const STOCK=Object.freeze({
  pexels:{name:"Pexels",host:"api.pexels.com",page:"www.pexels.com",license:"https://www.pexels.com/license/"},
  pixabay:{name:"Pixabay",host:"pixabay.com",page:"pixabay.com",license:"https://pixabay.com/service/license-summary/"}
 });
+const VOICE_PROFILES=Object.freeze({neutral:1.0,calm:1.12,dynamic:.92});
 const VOICE_HOST="https://ayousanz-piper-plus-demo.hf.space";
 const MAX_CLIP=25*1024*1024,MAX_VOICE=8*1024*1024;
 const text=(v,max=200)=>typeof v==="string"?v.trim().slice(0,max):"";
@@ -120,7 +121,9 @@ export async function handleStudioMedia(request,env,auth,cors,fetcher=fetch,cach
    // Fixed public CPU demo, only the standard voice endpoint (no cloning/reference files).
    const narration=typeof b.text==="string"?b.text.trim():"";
    if(!narration||narration.length>600||/[<>]/.test(narration))return reply({error:"Narration de 1 à 600 caractères, en texte simple."},400);
-   const r=await safe(VOICE_HOST+"/gradio_api/call/synthesize_speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({data:[narration,"Multilingual (French)",0,1.0,0.4,0.5]}),signal:AbortSignal.timeout?.(15000)});
+   const profile=b.profile===undefined?"neutral":b.profile;
+   if(typeof profile!=="string"||!Object.hasOwn(VOICE_PROFILES,profile))return reply({error:"Profil vocal inconnu."},400);
+   const r=await safe(VOICE_HOST+"/gradio_api/call/synthesize_speech",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({data:[narration,"Multilingual (French)",0,VOICE_PROFILES[profile],0.4,0.5]}),signal:AbortSignal.timeout?.(15000)});
    if(!r.ok)return reply({error:"Moteur de voix gratuit indisponible. Aucun nouvel essai automatique.",provider_status:r.status},r.status===429?429:502);
    const d=await r.json();if(!eventId.test(d.event_id||""))return reply({error:"Identifiant voix absent. Ne relance pas immédiatement."},502);
    return reply({event_id:d.event_id},202);

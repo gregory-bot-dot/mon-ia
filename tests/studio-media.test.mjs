@@ -58,3 +58,9 @@ test("rejects long/SSML narration, unknown voice file and invalid event",async()
  assert.equal((await handleStudioMedia(req("voice/download",{url:wav.replace("ayousanz-piper-plus-demo","other")}),{},auth,{},fetcher)).status,400);
  assert.equal(count,0);
 });
+test("profil français : débit borné pour le sujet, absence de profil préserve le payload historique",async()=>{
+ let calls=0;
+ const fetcher=async(url,opt)=>{calls++;assert.ok(url.endsWith("/call/synthesize_speech"));const {data}=JSON.parse(opt.body);assert.equal(data[1],"Multilingual (French)");assert.equal(data[2],0);assert.equal(data[3],calls===1?1.12:.92);assert.deepEqual(data.slice(4),[.4,.5]);return json({event_id:job});};
+ for(const profile of ["calm","dynamic"])assert.equal((await handleStudioMedia(req("voice/start",{text:"Bonjour",profile}),{},auth,{},fetcher)).status,202);
+ assert.equal((await handleStudioMedia(req("voice/start",{text:"Bonjour",profile:"freeform"}),{},auth,{},fetcher)).status,400);assert.equal(calls,2);
+});
