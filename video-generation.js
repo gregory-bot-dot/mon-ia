@@ -1,7 +1,8 @@
 // Fixed public ZeroGPU Spaces: no paid provider or automatic retries.
 const MODELS = Object.freeze({
-  ltx: {host:"https://lightricks-ltx-2-5.hf.space",submit:"/gradio_api/call/v2/run",result:"/gradio_api/call/run/"},
-  wan: {host:"https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/"}
+  ltx: {host:"https://lightricks-ltx-2-5.hf.space",submit:"/gradio_api/call/v2/run",result:"/gradio_api/call/run/",endpoint:"/run"},
+  wan: {host:"https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"},
+  "wan-preview": {host:"https://r3gm-wan2-2-fp8da-aoti-preview.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/",endpoint:"/generate_video"}
 });
 const MAX_IMAGE_BYTES=600000;
 function imageBytes(value){
@@ -48,6 +49,17 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
   }
   try {
     if(path==="/api/v1/video/quota") return reply(await quota());
+    if(path==="/api/v1/video/diagnostic") {
+      // Read only API metadata. Do not call /run, upload images or submit a GPU job.
+      let r;
+      try{r=await safeFetch(model.host+"/gradio_api/info",{headers:hfHeaders,signal:AbortSignal.timeout?.(8000)});}
+      catch{return reply({model:modelId,reachable:false,provider_status:null,endpoint_present:null,checked_at:new Date().toISOString(),gpu_checked:false});}
+      let available=null;
+      if(r.ok&&(r.headers.get("content-type")||"").includes("json")){
+        try{const data=await r.json();available=Object.hasOwn(data.named_endpoints||{},model.endpoint);}catch{available=null;}
+      }else await r.body?.cancel().catch(()=>{});
+      return reply({model:modelId,reachable:r.ok,provider_status:r.status,endpoint_present:available,checked_at:new Date().toISOString(),gpu_checked:false});
+    }
     if(path==="/api/v1/video/start") {
       const prompt=typeof body.prompt==="string"?body.prompt.trim():"";
       if(!prompt || prompt.length>2000) return reply({error:"Décris la vidéo (1 à 2000 caractères)."},400);
@@ -59,17 +71,19 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
       const landscape=body.format==="landscape";
       const fullPrompt=prompt+" . Original visuals only, no music, no soundtrack, silent.";
       let payload;
-      if(modelId==="wan"){
+      if(modelId==="wan"||modelId==="wan-preview"){
         const bytes=imageBytes(body.image);
         if(!bytes)return reply({error:"Une image JPEG valide de 600 Ko maximum est requise."},400);
         const upload=new FormData();
         upload.append("files",new Blob([bytes],{type:"image/jpeg"}),"image.jpg");
         const uploaded=await safeFetch(model.host+"/gradio_api/upload",{method:"POST",headers:hfHeaders,body:upload});
-        if(!uploaded.ok)return reply({error:"Import de l’image refusé par Wan.",provider_status:uploaded.status},uploaded.status===429?429:502);
+        if(!uploaded.ok)return reply({error:"Import de l’image refusé par le moteur.",provider_status:uploaded.status},uploaded.status===429?429:502);
         const files=await uploaded.json();
         if(!Array.isArray(files)||files.length!==1||typeof files[0]!=="string"||! /^\/tmp\/gradio\/[a-f0-9]{64}\/image\.jpg$/.test(files[0]))
           return reply({error:"Chemin de l’image non reconnu. Génération non lancée."},502);
-        payload={data:[{path:files[0],meta:{_type:"gradio.FileData"}},fullPrompt,6,"blurry, distorted, text, logo",duration,1,1,42,false]};
+        const file={path:files[0],meta:{_type:"gradio.FileData"}};
+        if(modelId==="wan") payload={data:[file,fullPrompt,6,"blurry, distorted, text, logo",duration,1,1,42,false]};
+        else payload={data:[file,null,fullPrompt,4,"blurry, distorted, text, logo",duration,1,1,42,false,6,"UniPCMultistep",3,16,true,true,true]};
       } else {
         payload={prompt:fullPrompt,image_path:null,height:landscape?512:896,width:landscape?896:512,duration_s:duration,seed:42,decoder:"conv",auto_len:false,randomize_seed:false,do_enhance:false};
       }

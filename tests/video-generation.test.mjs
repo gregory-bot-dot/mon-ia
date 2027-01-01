@@ -81,3 +81,46 @@ test("403 from provider is reported without retry or new GPU job",async()=>{
  let count=0;const r=await handleVideoGeneration(req("download",{model:"wan",url:clipUrl}),auth,{},async()=>{count++;return json({detail:"File not allowed"},403);});
  assert.equal(r.status,403);assert.equal((await r.json()).provider_status,403);assert.equal(count,1);
 });
+
+test("Diagnostic reads fixed metadata without a GPU job or upload",async()=>{
+ const calls=[];const r=await handleVideoGeneration(req("diagnostic",{model:"wan",token}),auth,{},async(url,options)=>{
+   calls.push(url);assert.equal(url,wanHost+"/gradio_api/info");assert.equal(options.method,undefined);assert.equal(options.redirect,"manual");
+   assert.equal(options.headers["X-HF-Authorization"],"Bearer "+token);
+   return json({named_endpoints:{"/generate_video":{}}});
+ });
+ const data=await r.json();assert.equal(data.reachable,true);assert.equal(data.endpoint_present,true);assert.equal(data.gpu_checked,false);assert.equal(calls.length,1);
+});
+test("Diagnostic differentiates connection refusal from interface availability",async()=>{
+ for(const [status,reachable] of [[429,false],[503,false],[403,false],[200,true]]){
+   let count=0;const r=await handleVideoGeneration(req("diagnostic",{model:"ltx"}),auth,{},async()=>{count++;return json({named_endpoints:{}},status);});
+   const data=await r.json();assert.equal(data.provider_status,status);assert.equal(data.reachable,reachable);assert.equal(data.gpu_checked,false);assert.equal(count,1);
+ }
+});
+
+const previewHost="https://r3gm-wan2-2-fp8da-aoti-preview.hf.space";
+test("Wan Preview is opt-in and uses its own exact 17-argument schema with safety enabled",async()=>{
+ const calls=[];const router=async(url,options)=>{
+  calls.push(url);
+  if(url===previewHost+"/gradio_api/upload")return json([imagePath]);
+  if(url===previewHost+"/gradio_api/call/generate_video"){
+   const {data}=JSON.parse(options.body);assert.equal(data.length,17);
+   assert.deepEqual(data[0],{path:imagePath,meta:{_type:"gradio.FileData"}});assert.equal(data[1],null);
+   assert.equal(data[3],4);assert.equal(data[5],3);assert.equal(data[13],16);assert.equal(data[15],true);assert.equal(data[16],true);return json({event_id:job});
+  }
+  throw Error("Unexpected request");
+ };
+ const r=await handleVideoGeneration(req("start",{model:"wan-preview",prompt:"Une ruelle sous la pluie",duration:3,image}),auth,{},router);
+ assert.equal(r.status,202);assert.equal((await r.json()).model,"wan-preview");assert.equal(calls.length,2);
+});
+test("Wan Preview uses its own job and downloads only files from its fixed host",async()=>{
+ const path="/gradio_api/file=/tmp/gradio/"+"a".repeat(64)+"/clip.mp4";
+ let count=0;const fetcher=async(url)=>{
+  ++count;assert.ok(url.startsWith(previewHost+"/gradio_api/"));
+  return url.endsWith(".mp4")?new Response(Uint8Array.of(0,0,0,24),{headers:{"Content-Type":"video/mp4"}}):new Response("event: complete\ndata: []\n\n",{headers:{"Content-Type":"text/event-stream"}});
+ };
+ assert.equal((await handleVideoGeneration(req("result",{model:"wan-preview",event_id:job}),auth,{},fetcher)).status,200);
+ assert.equal((await handleVideoGeneration(req("download",{model:"wan-preview",url:previewHost+path}),auth,{},fetcher)).status,200);
+ assert.equal((await handleVideoGeneration(req("download",{model:"wan-preview",url:wanHost+path}),auth,{},fetcher)).status,400);
+ assert.equal((await handleVideoGeneration(req("start",{model:"wan-preview",prompt:"test",duration:7,image}),auth,{},fetcher)).status,400);
+ assert.equal(count,2);
+});
