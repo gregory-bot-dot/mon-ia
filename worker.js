@@ -510,6 +510,11 @@ export default {
       });
     }
 
+    // Public, non-sensitive capability check for Video Studio. No GPU request.
+    if (url.pathname === "/api/v1/video/capabilities" && request.method === "GET") {
+      return json({ protocol: 2, models: ["ltx", "wan"], quota: "huggingface-zerogpu", paid: false }, 200, cors);
+    }
+
     // Les missions des applications sont authentifiées par ANGUS, pas par le Firebase AI HUB.
     const missionGateway = await handleMissionGateway(request, cors);
     if (missionGateway) return missionGateway;
