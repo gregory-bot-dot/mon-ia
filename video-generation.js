@@ -1,5 +1,17 @@
-// Fixed public ZeroGPU Space: no paid provider or automatic retries.
-const SPACE = "https://lightricks-ltx-2-5.hf.space";
+// Fixed public ZeroGPU Spaces: no paid provider or automatic retries.
+const MODELS = Object.freeze({
+  ltx: {host:"https://lightricks-ltx-2-5.hf.space",submit:"/gradio_api/call/v2/run",result:"/gradio_api/call/run/"},
+  wan: {host:"https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space",submit:"/gradio_api/call/generate_video",result:"/gradio_api/call/generate_video/"}
+});
+const MAX_IMAGE_BYTES=600000;
+function imageBytes(value){
+  if(typeof value!=="string"||value.length>800000||!value.length||! /^[A-Za-z0-9+/]+={0,2}$/.test(value))return null;
+  try{
+    const raw=atob(value);
+    if(raw.length>MAX_IMAGE_BYTES||raw.length<4||raw.charCodeAt(0)!==255||raw.charCodeAt(1)!==216||raw.charCodeAt(raw.length-2)!==255||raw.charCodeAt(raw.length-1)!==217)return null;
+    const bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;
+  }catch{return null;}
+}
 const HUB = "https://huggingface.co";
 const FREE_SECONDS = 300;
 const tokenPattern = /^hf_[A-Za-z0-9]{10,250}$/;
@@ -10,12 +22,15 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
   const path = new URL(request.url).pathname;
   if (request.method !== "POST") return reply({error:"Méthode non autorisée."},405);
   let body;
-  try { const raw=await request.text(); if(raw.length>12000) return reply({error:"Requête trop grande."},413); body=JSON.parse(raw); } catch { return reply({error:"Requête invalide."},400); }
+  try { const raw=await request.text(); if(raw.length>820000) return reply({error:"Requête trop grande."},413); body=JSON.parse(raw); } catch { return reply({error:"Requête invalide."},400); }
   if (!body || typeof body !== "object") return reply({error:"Requête invalide."},400);
   const token=body.token || "";
   if (typeof token !== "string" || (token && !tokenPattern.test(token))) return reply({error:"Jeton Hugging Face invalide."},400);
+  const modelId=body.model===undefined?"ltx":body.model;
+  if(typeof modelId!=="string" || !Object.hasOwn(MODELS,modelId))return reply({error:"Moteur non autorisé."},400);
+  const model=MODELS[modelId];
   const hfHeaders=token ? {"X-HF-Authorization":"Bearer "+token} : {};
-  const safeFetch=(url,options={})=>fetcher(url,{...options,redirect:"error",cache:"no-store"});
+  const safeFetch=(url,options={})=>fetcher(url,{...options,redirect:"manual",cache:"no-store"});
   async function quota() {
     if (!token) return {mode:"anonymous",base:120,remaining:null,resets_at:null};
     const headers={Authorization:"Bearer "+token};
@@ -42,18 +57,31 @@ export async function handleVideoGeneration(request, auth, cors, fetcher = fetch
       const duration=Number(body.duration);
       if(![1,2,3,4,5].includes(duration)) return reply({error:"Durée autorisée : 1 à 5 secondes."},400);
       const landscape=body.format==="landscape";
-      const r=await safeFetch(SPACE+"/gradio_api/call/v2/run",{method:"POST",headers:{...hfHeaders,"Content-Type":"application/json"},body:JSON.stringify({
-        prompt:prompt+" . Original visuals only, no music, no soundtrack, silent.", image_path:null,
-        height:landscape?512:896,width:landscape?896:512,duration_s:duration,seed:42,decoder:"conv",auto_len:false,randomize_seed:false,do_enhance:false
-      })});
-      if(!r.ok) return reply({error:r.status===429?"Quota ou file d’attente saturée. Aucun nouvel essai automatique.":"Le Space LTX est indisponible.",provider_status:r.status},r.status===429?429:502);
+      const fullPrompt=prompt+" . Original visuals only, no music, no soundtrack, silent.";
+      let payload;
+      if(modelId==="wan"){
+        const bytes=imageBytes(body.image);
+        if(!bytes)return reply({error:"Une image JPEG valide de 600 Ko maximum est requise."},400);
+        const upload=new FormData();
+        upload.append("files",new Blob([bytes],{type:"image/jpeg"}),"image.jpg");
+        const uploaded=await safeFetch(model.host+"/gradio_api/upload",{method:"POST",headers:hfHeaders,body:upload});
+        if(!uploaded.ok)return reply({error:"Import de l’image refusé par Wan.",provider_status:uploaded.status},uploaded.status===429?429:502);
+        const files=await uploaded.json();
+        if(!Array.isArray(files)||files.length!==1||typeof files[0]!=="string"||! /^\/tmp\/gradio\/[a-f0-9]{64}\/image\.jpg$/.test(files[0]))
+          return reply({error:"Chemin de l’image non reconnu. Génération non lancée."},502);
+        payload={data:[{path:files[0],meta:{_type:"gradio.FileData"}},fullPrompt,6,"blurry, distorted, text, logo",duration,1,1,42,false]};
+      } else {
+        payload={prompt:fullPrompt,image_path:null,height:landscape?512:896,width:landscape?896:512,duration_s:duration,seed:42,decoder:"conv",auto_len:false,randomize_seed:false,do_enhance:false};
+      }
+      const r=await safeFetch(model.host+model.submit,{method:"POST",headers:{...hfHeaders,"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      if(!r.ok) return reply({error:r.status===429?"Quota ou file d’attente saturée. Aucun nouvel essai automatique.":"Le générateur est indisponible.",provider_status:r.status},r.status===429?429:502);
       const result=await r.json();
       if(!eventPattern.test(result.event_id||"")) return reply({error:"Identifiant de génération absent. Ne relance pas immédiatement."},502);
-      return reply({event_id:result.event_id,quota:q},202);
+      return reply({event_id:result.event_id,model:modelId,quota:q},202);
     }
     if(path==="/api/v1/video/result") {
       if(!eventPattern.test(body.event_id||"")) return reply({error:"Identifiant invalide."},400);
-      const r=await safeFetch(SPACE+"/gradio_api/call/run/"+body.event_id,{headers:hfHeaders});
+      const r=await safeFetch(model.host+model.result+body.event_id,{headers:hfHeaders});
       if(!r.ok || !r.body) return reply({error:"Résultat indisponible. Aucun nouvel essai automatique.",provider_status:r.status},r.status===429?429:502);
       if(!(r.headers.get("content-type")||"").includes("text/event-stream")) return reply({error:"Format du résultat inattendu."},502);
       return new Response(r.body,{headers:{...cors,"Content-Type":"text/event-stream","Cache-Control":"no-store"}});

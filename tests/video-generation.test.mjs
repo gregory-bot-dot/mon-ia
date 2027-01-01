@@ -24,3 +24,37 @@ test("authenticated quota maps official fields",async()=>{const m=mock();const r
 test("free launch passes exact LTX schema and token only to allowlisted host",async()=>{const m=mock();const r=await handleVideoGeneration(req("start",{token,freeConfirmed:true,prompt:"Moon",duration:5,format:"portrait"}),auth,{},m.fetcher);assert.equal(r.status,202);assert.equal((await r.json()).event_id,job);const call=m.calls[2];assert.equal(call.url,"https://lightricks-ltx-2-5.hf.space/gradio_api/call/v2/run");assert.equal(call.options.headers["X-HF-Authorization"],"Bearer "+token);const params=JSON.parse(call.options.body);assert.equal(params.height,896);assert.equal(params.width,512);assert.equal(params.duration_s,5);assert.match(params.prompt,/no music/);});
 test("paid, exhausted, unauthenticated and invalid requests never start GPU",async()=>{for(const opts of [{identity:{...user,isPro:true}},{quota:{...q,current:0}},{quota:{...q,base:2400}}]){const m=mock(opts);const r=await handleVideoGeneration(req("start",{token,freeConfirmed:true,prompt:"Moon",duration:5}),auth,{},m.fetcher);assert.ok(r.status>=400);assert.equal(m.calls.length,2);}const m=mock();assert.equal((await handleVideoGeneration(req("start"),{}, {},m.fetcher)).status,403);assert.equal((await handleVideoGeneration(req("result",{event_id:"../other"}),auth,{},m.fetcher)).status,400);assert.equal(m.calls.length,0);});
 test("429 no retry and result is streamed",async()=>{const m=mock({spaceStatus:429});assert.equal((await handleVideoGeneration(req("start",{prompt:"Moon",duration:5}),auth,{},m.fetcher)).status,429);assert.equal(m.calls.length,1);const r=await handleVideoGeneration(req("result",{event_id:job}),auth,{},m.fetcher);assert.match(await r.text(),/event: complete/);assert.equal(m.calls.length,2);});
+const wanHost="https://zerogpu-aoti-wan2-2-fp8da-aoti-faster.hf.space";
+const image="/9j/2Q=="; // structural JPEG marker test, not a real image
+const imagePath="/tmp/gradio/"+"a".repeat(64)+"/image.jpg";
+test("Wan uploads only local JPEG data and submits positional API schema",async()=>{
+ const calls=[];const router=async(url,options)=>{
+ calls.push({url,options});
+ if(url===wanHost+"/gradio_api/upload"){assert.equal(options.body.get("files").type,"image/jpeg");return json([imagePath]);}
+ if(url===wanHost+"/gradio_api/call/generate_video")return json({event_id:job});
+ throw Error("Unexpected request");
+ };
+ const r=await handleVideoGeneration(req("start",{model:"wan",prompt:"Moon",duration:2,image}),auth,{},router);
+ assert.equal(r.status,202);assert.equal((await r.json()).model,"wan");
+ assert.equal(calls.length,2);
+ const p=JSON.parse(calls[1].options.body);
+ assert.deepEqual(p.data[0],{path:imagePath,meta:{_type:"gradio.FileData"}});
+ assert.equal(p.data[2],6);assert.equal(p.data[4],2);assert.equal(calls[0].options.redirect,"manual");
+});
+test("Wan rejects missing or remote images, unknown engines and unsafe upstream paths",async()=>{
+ let count=0;const router=async()=>{count++;return json(["/etc/passwd"]);};
+ for(const body of [{model:"wan"},{model:"wan",image:"https://example.com/image.jpg"},{model:"wan",image:"YWJjZA=="},{model:"__proto__"}]){
+ const r=await handleVideoGeneration(req("start",{prompt:"Moon",duration:2,...body}),auth,{},router);assert.equal(r.status,400);
+ }
+ assert.equal(count,0);
+ const r=await handleVideoGeneration(req("start",{model:"wan",image,prompt:"Moon",duration:2}),auth,{},router);
+ assert.equal(r.status,502);assert.equal(count,1);
+});
+test("Wan result uses correct Space and no second job",async()=>{
+ const r=await handleVideoGeneration(req("result",{model:"wan",event_id:job}),auth,{},async(url,options)=>{
+ assert.equal(url,wanHost+"/gradio_api/call/generate_video/"+job);
+ assert.equal(options.redirect,"manual");
+ return new Response("event: complete\ndata: []\n\n",{headers:{"Content-Type":"text/event-stream"}});
+ });
+ assert.equal(r.status,200);assert.match(await r.text(),/complete/);
+});
