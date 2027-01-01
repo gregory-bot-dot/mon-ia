@@ -11,6 +11,7 @@ import { completeProvider } from "./ai-provider-adapters.js";
 import { completeWorkersAI } from "./workers-ai-provider.js";
 import { workersAITextCompatible } from "./free-provider-discovery.js";
 import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
+import {businessHubFreeEnabled,BUSINESS_HUB_FREE_MODEL} from "./business-hub-free-policy.js";
 
 async function activeKey(env, userId, providerId) {
   try {
@@ -149,7 +150,7 @@ async function verifyAngusDelegation(secret, userId, timestamp, rawBody, signatu
   }
 }
 
-export async function handleAngusAICompletion(request, env, cors, userId) {
+export async function handleAngusAICompletion(request, env, cors, userId, freeOnly=false) {
   if (request.method !== "POST") {
     return new Response(JSON.stringify({ error: "Méthode non autorisée." }), {
       status: 405,
@@ -187,6 +188,17 @@ export async function handleAngusAICompletion(request, env, cors, userId) {
     });
   }
 
+  if(freeOnly){
+    const out=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
+    if(!businessHubFreeEnabled(env))return out({error:"Business Hub : gratuité OpenRouter et absence de plugins payants à confirmer."},503);
+    if(input.mode!=="conversation"||input.message.length>6000||!!input.images?.length||!!input.tools?.length||!!input.skills?.length||!!input.history?.length||typeof input.webSearchContext!=="string"||input.webSearchContext.length>15000)return out({error:"Requête Business Hub non autorisée."},400);
+    const key=await activeKey(env,userId,"openrouter");if(!key)return out({error:"OpenRouter gratuit non configuré."},503);
+    const primary={provider:"openrouter",model:BUSINESS_HUB_FREE_MODEL},messages=buildMessages(input);
+    const routed=await routeAI({policy:{...angusPolicy({primary}),maxAttempts:1,fallbacks:()=>[]},credentials:{openrouter:key},db:env.DB,
+      execute:({timeoutMs})=>completeProvider({profile:"angus",...primary,key,messages,timeoutMs,maxTokens:Math.min(4096,angusOutputBudget("conversation",messages.at(-1)?.content,primary)),freeOnly:true})});
+    if(!routed.ok)return out({error:"OpenRouter gratuit indisponible ou quota atteint ; aucun secours facturable.",code:"BUSINESS_HUB_FREE_UNAVAILABLE"},routed.primaryError?.status===429?429:503);
+    return out({status:"success",content:routed.value.content,provider:primary.provider,model:primary.model,billingPolicy:"free-only",fallbackUsed:false});
+  }
   const [groqKey, openrouterKey, geminiKey] = await Promise.all([
     activeKey(env, userId, "groq"),
     activeKey(env, userId, "openrouter"),

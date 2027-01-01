@@ -5,6 +5,7 @@ import { providerFailure } from "./ai-provider-health.js";
 import { classifyProviderError, statusFromErrorPayload } from "./ai-provider-errors.js";
 import { reportedTokens } from "./ai-provider-usage.js";
 import { fetchChatResponse } from "./ai-chat-transport.js";
+import {businessHubFreeOptions} from "./business-hub-free-policy.js";
 
 function geminiSseAsOpenAI(body) {
   const decoder = new TextDecoder();
@@ -56,12 +57,13 @@ function geminiContents(messages) {
 }
 
 // Both chat and ANGUS use this adapter and the same response validation.
-export async function completeProvider({profile,provider,model,key,messages,stream=false,timeoutMs,maxTokens,validateContent}) {
+export async function completeProvider({profile,provider,model,key,messages,stream=false,timeoutMs,maxTokens,validateContent,freeOnly=false}) {
   if (!Object.hasOwn(PROVIDER_CATALOG,provider) || !modelAllowed(profile,provider,model)) throw providerFailure(402,"MODEL_NOT_ALLOWED");
   if (typeof key !== "string" || !key) throw providerFailure(503,"CREDENTIAL_UNAVAILABLE");
   if (messages.some(message => Array.isArray(message.content) && message.content.some(part => part.type === "image_url")) &&
       !supportsImages(profile,provider,model)) throw providerFailure(400,"MODEL_INCOMPATIBLE");
   if (stream && profile !== "chat") throw providerFailure(400,"INVALID_STREAM_MODE");
+  const freeOptions=freeOnly?businessHubFreeOptions(provider,model):{};
   const target = PROVIDER_CATALOG[provider];
   const nativeGemini = provider === "gemini";
   let endpoint = target.endpoint;
@@ -79,7 +81,7 @@ export async function completeProvider({profile,provider,model,key,messages,stre
   } else {
     headers = {Authorization:"Bearer " + key,"Content-Type":"application/json",
       ...(provider === "openrouter" ? {"X-Title":profile === "angus" ? "AI HUB ANGUS" : "AI HUB"} : {})};
-    payload = {model,messages,stream,max_tokens:maxTokens,...(profile === "angus" ? {temperature:0.2} : {})};
+    payload = {model,messages,stream,max_tokens:maxTokens,...(profile === "angus" ? {temperature:0.2} : {}),...freeOptions};
   }
   const response = await fetchChatResponse(endpoint,{method:"POST",headers,body:JSON.stringify(payload)},{stream,timeoutMs,providerId:provider});
   if (stream) return {streamStarted:true,response:nativeGemini ? new Response(geminiSseAsOpenAI(response.body),{status:200,headers:{"Content-Type":"text/event-stream"}}) : response};
