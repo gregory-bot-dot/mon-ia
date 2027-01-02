@@ -1,5 +1,5 @@
 /* Studio-only zero-cost routing. Business Hub and regular ANGUS stay unchanged. */
-import { businessHubFreeEnabled, BUSINESS_HUB_FREE_MODEL } from "./business-hub-free-policy.js";
+import { BUSINESS_HUB_FREE_MODEL } from "./business-hub-free-policy.js";
 import { workersAIConfigured, workersAITextCompatible, WORKERS_AI_MODEL, WORKERS_AI_POOL } from "./free-provider-discovery.js";
 const names={openrouter:"OpenRouter",cloudflare:"Cloudflare"};
 export function validStudioInput(input){
@@ -7,7 +7,9 @@ export function validStudioInput(input){
   ["images","tools","skills","history"].every(k=>Array.isArray(input[k])&&input[k].length===0)&&input.webSearchContext==="";
 }
 export async function studioFreeText({env,messages,getKey,route,completeOpenRouter,completeCloudflare}){
- const confirmed={openrouter:businessHubFreeEnabled(env),cloudflare:workersAIConfigured(env)&&workersAITextCompatible(messages)};
+ // OpenRouter uses ANGUS’s existing authorized key with request-level zero pricing and disabled plugins.
+ // The Business Hub account confirmation is unrelated to Studio; Cloudflare still requires Workers Free confirmation.
+ const confirmed={openrouter:true,cloudflare:workersAIConfigured(env)&&workersAITextCompatible(messages)};
  const credentials={openrouter:null,cloudflare:null};
  const details={openrouter:"GRATUITE_NON_CONFIRMEE",cloudflare:"GRATUITE_NON_CONFIRMEE"};
  for(const id of ["openrouter","cloudflare"]){
@@ -18,8 +20,8 @@ export async function studioFreeText({env,messages,getKey,route,completeOpenRout
   }else details[id]="ACCES_ANGUS_NON_AUTORISE";
  }
  const candidates=[
-  ...(credentials.cloudflare?[{provider:"cloudflare",model:WORKERS_AI_MODEL}]:[]),
-  ...(credentials.openrouter?[{provider:"openrouter",model:BUSINESS_HUB_FREE_MODEL}]:[])
+  ...(credentials.openrouter?[{provider:"openrouter",model:BUSINESS_HUB_FREE_MODEL}]:[]),
+  ...(credentials.cloudflare?[{provider:"cloudflare",model:WORKERS_AI_MODEL}]:[])
  ];
  const formatError=()=> "Studio 0 € : "+Object.keys(names).map(id=>names[id]+" "+details[id]).join(" ; ")+". Aucun secours facturable.";
  if(!candidates.length)return {ok:false,status:503,error:formatError(),code:"STUDIO_FREE_NOT_CONFIGURED"};
