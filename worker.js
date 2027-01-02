@@ -522,7 +522,8 @@ export default {
         // AUTHENTIFICATION
     const isFamilyHubRoute = url.pathname === "/family-hub/assistant";
     const isBusinessHubFreeCompletion = url.pathname === "/api/v1/apps/angus/ai/complete-free";
-    const isAngusAICompletionRoute = isBusinessHubFreeCompletion || url.pathname === "/api/v1/apps/angus/ai/complete";
+    const isStudioFreeCompletion = url.pathname === "/api/v1/apps/angus/ai/complete-studio-free";
+    const isAngusAICompletionRoute = isBusinessHubFreeCompletion || isStudioFreeCompletion || url.pathname === "/api/v1/apps/angus/ai/complete";
     const isAngusServiceRoute = isAngusAICompletionRoute || url.pathname === "/api/v1/apps/angus/services" || url.pathname === "/api/v1/apps/angus/services/execute";
     let auth;
 
@@ -560,7 +561,7 @@ export default {
         return json({ error: "Identité utilisateur déléguée absente." }, 401, cors);
       }
       const { handleAngusAICompletion } = await import("./angus-ai-completion.js");
-      return await handleAngusAICompletion(request, env, cors, delegatedUserId, isBusinessHubFreeCompletion);
+      return await handleAngusAICompletion(request, env, cors, delegatedUserId, isStudioFreeCompletion ? "studio" : isBusinessHubFreeCompletion);
     }
 
     if (isAngusServiceRoute) {
@@ -2385,5 +2386,6 @@ body.systemPrompt =
     });
   }
 };
+
 
 

@@ -12,6 +12,7 @@ import { completeWorkersAI } from "./workers-ai-provider.js";
 import { workersAITextCompatible } from "./free-provider-discovery.js";
 import { angusOutputBudget, recentHistory } from "./ai-token-budget.js";
 import {businessHubFreeEnabled,BUSINESS_HUB_FREE_MODEL} from "./business-hub-free-policy.js";
+import { studioFreeText, validStudioInput } from "./studio-free-text.js";
 
 async function activeKey(env, userId, providerId) {
   try {
@@ -188,6 +189,18 @@ export async function handleAngusAICompletion(request, env, cors, userId, freeOn
     });
   }
 
+  if(freeOnly==="studio"){
+    const out=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
+    if(!validStudioInput(input))return out({error:"Demande Studio textuelle non autorisée.",code:"STUDIO_INVALID_REQUEST"},400);
+    const messages=buildMessages(input);
+    const result=await studioFreeText({env,messages,getKey:id=>activeKey(env,userId,id),route:routeAI,
+      completeOpenRouter:candidate=>completeProvider({...candidate,profile:"angus",messages,maxTokens:4096,freeOnly:true}),
+      completeCloudflare:candidate=>completeWorkersAI({...candidate,env,profile:"angus",angusAuthorized:true,messages,maxTokens:4096})
+    });
+    if(!result.ok)return out({error:result.error,code:result.code},result.status);
+    return out({status:"success",content:result.content,provider:result.provider,model:result.model,billingPolicy:result.billingPolicy,fallbackUsed:result.fallbackUsed});
+  }
+
   if(freeOnly){
     const out=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store",...cors}});
     if(!businessHubFreeEnabled(env))return out({error:"Business Hub : gratuité OpenRouter et absence de plugins payants à confirmer."},503);
@@ -298,3 +311,4 @@ export async function handleAngusAICompletion(request, env, cors, userId, freeOn
     headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...cors },
   });
 }
+
